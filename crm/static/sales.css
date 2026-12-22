@@ -35,3 +35,4 @@
 #bar .sale-tools button{flex:none}
 .sheet.report-sheet .report-body{font:12pt/1.6 "PingFang SC",sans-serif;white-space:pre-wrap;word-break:break-all;overflow:hidden}
 @media(max-width:760px){.sale-line>div:first-child{flex-basis:100%}#stage .sales .sale-actions{max-width:100%}.sale-line{gap:5px}.sale-tools label{min-width:115px}}
+.taskRow{display:flex;align-items:end;gap:6px;margin:6px 0}.taskRow .grid{flex:1;grid-template-columns:2fr 1fr 1fr}.sales textarea{width:100%;resize:vertical}.sales summary{cursor:pointer}.accounts td[data-k="logAction"] button{padding:5px 9px;white-space:nowrap}.sales .check{overflow-wrap:anywhere}.sales [hidden]{display:none!important}.sales #jsonPreview{white-space:pre-wrap;overflow:auto;max-height:290px}

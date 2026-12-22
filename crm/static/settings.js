@@ -37,11 +37,11 @@ function cfg(){
  const key=current+'-'+view;
  const c=config[key]??={cols:defaultCols(),filter:{},width:{},pin:1,order:'',reverse:false,contactsAdded:true};
  if(!c.salesAdded){
-  if(view==='跟进视图'&&!c.cols.includes('pending'))c.cols.push('pending');
+
   if(view!=='业务系统'&&!c.cols.includes('coop'))c.cols.push('coop');
   c.salesAdded=true
  }
- c.header??={};c.off??=[];
+ c.header??={};c.off??=[];c.cols=c.cols.filter(k=>k!=='pending');delete c.filter.pending;delete c.header.pending;if(c.order==='pending')c.order='';
  if(!c.contactsAdded){
   c.cols=c.cols.filter(k=>!['contact','contactTel','contactEmail'].includes(k));
   c.cols.splice(1,0,'contact',...view==='业务系统'?[]:['contactTel','contactEmail']);c.contactsAdded=true
@@ -108,8 +108,9 @@ function appearance(){
  '<div class="prefGrid"><div><h3>大小与间距</h3>'+range('scale','页面缩放',60,125)+range('font','字体大小',85,140)+
  pick('spacing','表格行距',{compact:'紧凑',normal:'标准',roomy:'宽松'})+pick('side','侧栏宽度',{slim:'窄',standard:'标准',wide:'宽'})+
  pick('size','每页条数',Object.fromEntries(sizes.map(n=>[n,n+' 条'])))+'</div><div><h3>主题配色</h3><div class="colors">'+Object.entries(tones).map(([k,[t,color]])=>'<button data-tonepick="'+k+'" aria-pressed="'+(prefs.tone===k)+'"><i style="background:'+color+'"></i>'+t+'</button>').join('')+'</div>'+
- '<h3>显示统计概览</h3>'+[['allCards','全部抬头'],['panelCards','我的面板']].map(([k,t])=>'<label class="check prefToggle"><input type="checkbox" data-pref="'+k+'" '+(prefs[k]?'checked':'')+'>'+t+'</label>').join('')+
+ '<label class="field">企业编号前缀<input id="numberPrefix" maxlength="12" placeholder="留空使用纯数字" value="'+E(read('numberPrefix',''))+'"></label><h3>显示统计概览</h3>'+[['allCards','全部抬头'],['panelCards','我的面板']].map(([k,t])=>'<label class="check prefToggle"><input type="checkbox" data-pref="'+k+'" '+(prefs[k]?'checked':'')+'>'+t+'</label>').join('')+
  '<div class="sample"><small>显示预览</small><div class="between"><strong>示例企业</strong><span class="pill">需求确认</span></div><div class="between">林女士　业务负责人<button class="primary" disabled>查看档案</button></div></div></div></div>';
+ $('#numberPrefix').onchange=e=>{remember('numberPrefix',e.target.value.trim());for(const a of companies)dataIndex.delete(a)};
  wrap.oninput=e=>{
   const t=e.target,k=t.dataset.pref;if(!k)return;
   if(k==='size'){page=Math.floor(page*per/Number(t.value))}

@@ -3,14 +3,19 @@ const $=(s,o=document)=>o.querySelector(s), $$=(s,o=document)=>Array.from(o.quer
 const paths={table:'M3 4h18v16H3z M3 10h18M10 10v10',calendar:'M3 5h18v16H3z M3 10h18M8 3v4m8-4v4M8 15l3 2 5-5',clock:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v6l4 2',box:'M3 13l3-9h12l3 9v7H3zM3 13h5l2 3h4l2-3h5',trash:'M3 6h18M6 6l1 15h10l1-15M9 6V3h6v3M10 10v7M14 10v7',search:'M16 10a6.5 6.5 0 1 1-13 0 6.5 6.5 0 1 1 13 0M15 15l6 6',sync:'M20 8a8 8 0 0 0-14-2L3 9m0-5v5h5M4 16a8 8 0 0 0 14 2l3-3m0 5v-5h-5',filter:'M3 6h3m4 0h11M3 12h10m4 0h4M3 18h5m4 0h9M6 4h4v4H6zM13 10h4v4h-4zM8 16h4v4H8z',edit:'M14 5l5 5M4 20l5-1L21 7l-4-4L5 15z'};
 const icon=k=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+paths[k]+'"/></svg>';
 const B=(id,title,cls='',attrs='')=>'<button type="button" data-act="'+E(id)+'" class="'+cls+'" '+attrs+'>'+title+'</button>',Opt=(value,label,selected)=>'<option value="'+E(value)+'" '+(selected?'selected':'')+'>'+E(label)+'</option>',options=(list,sel)=>list.map(x=>Opt(x,x,x===sel)).join('');
-const labels={coop:'合作情况',pending:'CRM 待处理',registered:'最近登记',name:'公司抬头',legal:'工商全称',aliases:'别名 / 曾用名',brand:'品牌',website:'官网',city:'城市',industry:'行业',address:'办公地址',hq:'总部地址',factory:'工厂地址',registered:'注册地址',headcount:'企业人数',scope:'人数口径',asof:'人数日期',im:'IM',hr:'人事系统',ats:'招聘系统',pay:'薪酬系统',oa:'OA',other:'其他系统',rival:'竞品公司',rivalStatus:'竞品状态',renew:'合同到期',stage:'跟进阶段',priority:'优先级',state:'客户状态',resume:'恢复日期',tags:'共性标签',sources:'来源',review:'待核事项',related:'关联 ID',created:'建档日期',notes:'笔记',next:'下次跟进',task:'待办内容',last:'最近跟进',event:'最新业务动态',section:'分区',memo:'面板备注',contact:'联系人',contactTitle:'联系人职务',contactTel:'联系电话',contactMobile:'联系人手机',contactPhone:'联系人座机',contactEmail:'联系人邮箱',contactStatus:'联系状态',contactSource:'联系人来源',contactNotes:'联系人备注',count:'联系人数量',panels:'所属面板',id:'企业 ID'};
+const labels={coop:'合作情况',name:'公司抬头',legal:'工商全称',aliases:'别名 / 曾用名',brand:'品牌',website:'官网',city:'城市',industry:'行业',address:'办公地址',hq:'总部地址',factory:'工厂地址',registered:'注册地址',headcount:'企业人数',scope:'人数口径',asof:'人数日期',im:'IM',hr:'人事系统',ats:'招聘系统',pay:'薪酬系统',oa:'OA',other:'其他系统',rival:'竞品公司',rivalStatus:'竞品状态',renew:'合同到期',stage:'跟进阶段',priority:'优先级',state:'客户状态',resume:'恢复日期',tags:'共性标签',sources:'来源',review:'待核事项',related:'关联 ID',created:'建档日期',notes:'笔记',next:'下次跟进',task:'待办内容',last:'最近跟进',event:'最新业务动态',section:'分区',memo:'面板备注',contact:'联系人',contactTitle:'联系人职务',contactTel:'联系电话',contactMobile:'联系人手机',contactPhone:'联系人座机',contactEmail:'联系人邮箱',contactStatus:'联系状态',contactSource:'联系人来源',contactNotes:'联系人备注',count:'联系人数量',panels:'所属面板',id:'企业 ID'};
 const lists=['tags','sources','aliases','review','related'],calendarKeys=['asof','renew','resume','next'], choices={stage:['未联系','已联系','已回复','已约见','需求确认','方案沟通','商务谈判','已签约','暂缓','已关闭'],priority:['A','B','C'],state:['跟进中','暂停','停联','已归档'],im:['飞书','钉钉','企业微信','微信','自研'],hr:['自研','北森','SAP','Workday','用友','金蝶','Moka'],rivalStatus:['待核','接洽中','试用','在用','已替换']};
-const defaults={综合视图:'name contact contactTel contactEmail industry city stage coop tags sources next address headcount im hr rival event',跟进视图:'name contact contactTel contactEmail next task last pending coop stage priority count state resume tags',业务系统:'name contact im hr ats pay oa rival rivalStatus renew other headcount address'};
-const baseWidth={name:238,contact:138,contactTel:153,contactTitle:138,contactEmail:210,contactMobile:155,contactPhone:150,industry:146,city:112,address:188,headcount:108,im:99,hr:130,rival:128,stage:122,tags:162,sources:148,next:115,task:210,last:260,event:200,notes:280,count:100,section:125,memo:165,priority:100};
+const defaults={综合视图:'name contact contactTel contactEmail industry city stage coop tags sources next address headcount im hr rival event',跟进视图:'name contact contactTel contactEmail next task last coop stage priority count state resume tags',业务系统:'name contact im hr ats pay oa rival rivalStatus renew other headcount address'};
+const baseWidth={logAction:110,name:238,contact:138,contactTel:153,contactTitle:138,contactEmail:210,contactMobile:155,contactPhone:150,industry:146,city:112,address:188,headcount:108,im:99,hr:130,rival:128,stage:122,tags:162,sources:148,next:115,task:210,last:260,event:200,notes:280,count:100,section:125,memo:165,priority:100};
 const day=(offset=0)=>{const d=new Date();d.setDate(d.getDate()+offset);return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')},today=()=>day(),dateDiff=d=>Math.round((Date.parse(d.slice(0,10))-Date.parse(today()))/86400000);
-const db=new Map(),sel=new Set(),dataIndex=new WeakMap(),panelIndex=new Map(),isCo=a=>a&&a.id.startsWith('GA-'),get=id=>db.get(id),read=(k,v)=>{try{return JSON.parse(localStorage.getItem('ga.'+k))??v}catch{return v}},remember=(k,v)=>{try{localStorage.setItem('ga.'+k,JSON.stringify(v))}catch{}};
+const bareId=id=>String(id).replace(/^GA-(?=\d+$)/,''), displayId=id=>/^(?:GA-|[0-9]{6,12}$)/.test(id)?read('numberPrefix','')+bareId(id):id;
+function resolveAccount(id){
+ const pre=read('numberPrefix',''),v=pre&&id.startsWith(pre)?id.slice(pre.length):id;
+ return isCo(get(id))?id:isCo(get(v))?v:isCo(get('GA-'+v))?'GA-'+v:id
+}
+const db=new Map(),sel=new Set(),dataIndex=new WeakMap(),panelIndex=new Map(),isCo=a=>a&&/^(?:GA-|[0-9]{6,12}$)/.test(a.id),get=id=>db.get(id),read=(k,v)=>{try{return JSON.parse(localStorage.getItem('ga.'+k))??v}catch{return v}},remember=(k,v)=>{try{localStorage.setItem('ga.'+k,JSON.stringify(v))}catch{}};
 let companies=[],boards=[],inbox=[],trash=[],rows=[],page=0,current='all',view='综合视图',per=50,quick='',q='',epoch='',ver=0,undo=false,errors={},missing=[],config=read('views',{}),expandedBoard=false,chg=0,edit=null,refreshing=false,toastTime,dirty=false,focusDate=today();
-const titleMap={reports:'工作报告',pending:'CRM 登记',deals:'商机管理',pool:'签约客户',network:'联系人中心',all:'全部抬头',today:'今日跟进',news:'企业动态',review:'待整理',trash:'回收站'},pnow=()=>current.startsWith('PN-')?get(current):null,titleNow=()=>pnow()?.name||titleMap[current]||'全部抬头';
+const titleMap={reports:'工作报告',meetings:'会议记录',growth:'个人复盘',deals:'商机管理',pool:'签约客户',network:'联系人中心',all:'全部抬头',today:'今日跟进',news:'企业动态',review:'待整理',trash:'回收站'},pnow=()=>current.startsWith('PN-')?get(current):null,titleNow=()=>pnow()?.name||titleMap[current]||'全部抬头';
 function persist(){remember('views',config)}
 function toast(msg){let t=$('#toast');t.textContent=msg;t.hidden=false;clearTimeout(toastTime);toastTime=setTimeout(()=>t.hidden=true,4200)}
 function modal(title,html,w=800){$('#dialog').style.maxWidth=Number(w)+'px';$('#dialog h2').textContent=title;let el=document.createElement('div');el.id='content';el.innerHTML=html;$('#content').replaceWith(el);$('#overlay').hidden=false;dirty=false;el.addEventListener('input',()=>dirty=true);return el}
@@ -26,7 +31,8 @@ function reindex(){
   for(let k of Object.keys(a.custom||{}))registerKey(k)
  }
  for(let k of read('extra',[]))registerKey(k);
- companies.sort((a,b)=>a.id.localeCompare(b.id));boards.sort((a,b)=>+!!b.pinned- +!!a.pinned||a.id.localeCompare(b.id));
+ const order=new Map(read('boardOrder',[]).map((id,i)=>[id,i]));
+ companies.sort((a,b)=>bareId(a.id).localeCompare(bareId(b.id)));boards.sort((a,b)=>+!!b.pinned- +!!a.pinned||(order.get(a.id)??Infinity)-(order.get(b.id)??Infinity)||a.id.localeCompare(b.id));
  for(let p of boards){
   let skip=new Set(p.exclude),ids=new Set(p.mode==='规则'?[]:p.ids);
   if(p.mode!=='手选'&&Object.values(p.rule||{}).some(Boolean))for(let a of companies)if(matches(a,p.rule))ids.add(a.id);
@@ -39,16 +45,17 @@ function reindex(){
 const resolved=()=>boards.map(p=>({...p,ids:[...panelIndex.get(p.id)]})),membership=id=>boards.filter(p=>panelIndex.get(p.id)?.has(id));
 function facts(a){
  let z=dataIndex.get(a);if(z?.day===focusDate)return z;
- const tasks=A(a.tasks).filter(t=>!t.done).sort((a,b)=>(a.date||'9999').localeCompare(b.date||'9999')),next=tasks[0]?.date||'',last=A(a.logs).filter(r=>!['资料维护','内部工作'].includes(r.kind)).sort((a,b)=>b.date.localeCompare(a.date))[0],news=A(a.news).filter(n=>n.verified).sort((a,b)=>b.date.localeCompare(a.date)),active= !/停联|归档|暂停/.test(a.state||'')||!!(a.resume&&a.resume<=focusDate);
+ const tasks=A(a.tasks).filter(t=>!t.done).sort((a,b)=>((a.date||'9999')+(a.time||'24:00')).localeCompare((b.date||'9999')+(b.time||'24:00'))),next=tasks[0]?.date||'',last=A(a.logs).filter(r=>!['资料维护','内部工作'].includes(r.kind)).sort((a,b)=>b.date.localeCompare(a.date))[0],news=A(a.news).filter(n=>n.verified).sort((a,b)=>b.date.localeCompare(a.date)),active= !/停联|归档|暂停/.test(a.state||'')||!!(a.resume&&a.resume<=focusDate);
  z={day:focusDate,active,next,tasks,last,news,due:!!(active&&next&&next<=focusDate),late:!!(active&&next&&next<focusDate),soon:!!(active&&next&&next>focusDate&&next<=day(7)),recent:A(a.news).some(n=>!n.read||n.date>=day(-6)),need:!a.im||!a.hr||!a.rival,
- hay:norm([a.name,a.id,a.legal,a.brand,a.aliases,a.oldIds,a.website,a.address,a.industry,a.tags,a.city,a.sources,a.related,...Object.values(a.custom||{}),...A(a.contacts).flatMap(c=>[c.name,c.phone,c.mobile,c.email,c.title,c.status])].join('|'))};
+ hay:norm([a.name,a.id,displayId(a.id),a.legal,a.brand,a.aliases,a.oldIds,a.website,a.address,a.industry,a.tags,a.city,a.sources,a.related,...Object.values(a.custom||{}),...A(a.contacts).flatMap(c=>[c.name,c.phone,c.mobile,c.email,c.title,c.status])].join('|'))};
  dataIndex.set(a,z);return z
 }
 function val(a,k,p=pnow()){
  if(contactKeys.has(k))return contactValues(a,k).join('、');
  if(k.startsWith('@'))return a.custom?.[k.slice(1)]||'';
- if(['pending','registered','coop'].includes(k))return Sales.value(a,k);
- switch(k){case'next':return facts(a).next;case'task':return facts(a).tasks[0]?.title||'';case'last':return [facts(a).last?.date,facts(a).last?.text].filter(Boolean).join(' ');case'event':return facts(a).news[0]?.title||'';case'count':return A(a.contacts).length;case'panels':return membership(a.id).map(p=>p.name).join('、');case'section':return p?.places?.[a.id]||p?.sections?.[0]||'';case'memo':return p?.memos?.[a.id]||'';default:return str(a[k])}
+ if(k==='id')return displayId(a.id);
+ if(k==='coop')return Sales.value(a,k);
+ switch(k){case'next':return facts(a).next;case'logAction':return '';case'task':return facts(a).tasks[0]?[facts(a).tasks[0].time,facts(a).tasks[0].title].filter(Boolean).join(' '):'';case'last':return [facts(a).last?.date,facts(a).last?.text].filter(Boolean).join(' ');case'event':return facts(a).news[0]?.title||'';case'count':return A(a.contacts).length;case'panels':return membership(a.id).map(p=>p.name).join('、');case'section':return p?.places?.[a.id]||p?.sections?.[0]||'';case'memo':return p?.memos?.[a.id]||'';default:return str(a[k])}
 }
 function matches(a,f){
  return Object.entries(f||{}).every(([k,v])=>{if(!v)return true;
@@ -89,14 +96,14 @@ async function patch(a,changes){let [n]=await mass([{id:a.id,rev:a.rev,changes}]
 async function save(a,changes){let n=await patch(a,changes);await reload();return n}
 function nav(id,title,n,k,i){
  let mark=k?icon(k):'<i class="dot" style="background:'+['#91bdfa','#8fcfc3','#adb5df','#b1cbdc','#c4b4ed','#94b9f2','#f5c959'][i%7]+'"></i>';
- return B('go:'+id,mark+'<span>'+E(title)+'</span><b>'+N(n)+'</b>','navline '+(current===id?'active':''),'title="'+E(title)+'"')
+ return B('go:'+id,mark+'<span>'+E(title)+'</span><b>'+(n==null?'':N(n))+'</b>','navline '+(current===id?'active':''),'title="'+E(title)+'"')
 }
 function render(){
  closeHeader();
  let p=pnow(),base=scope(),n=companies.filter(a=>facts(a).due).length,news=companies.filter(a=>facts(a).recent).length;
  let bar=$('#bar'),stage=$('#stage'),foot=$('#footer'),cards=$('#cards');
  $('#navigation').innerHTML=nav('all','全部抬头',companies.length,'table')+nav('today','今日跟进',n,'calendar')+Sales.nav()+nav('news','企业动态',news,'clock')+nav('review','待整理',inbox.length+companies.filter(a=>a.review?.length).length,'box')+
- '<div class="groupTitle between"><button data-act="boards" class="link">我的面板</button>'+B('createPanel','＋','link','aria-label="新建面板"')+'</div>'+boards.filter(p=>!p.archived||p.id===current).map((p,i)=>nav(p.id,(p.pinned?'★ ':'')+p.name,panelIndex.get(p.id).size,null,i)).join('')+'<div class="navbottom"></div>'+nav('trash','回收站',trash.length,'trash');
+ '<div class="groupTitle between"><button data-act="boards" class="link">我的面板 · 排序</button>'+B('createPanel','＋','link','aria-label="新建面板"')+'</div>'+boards.filter(p=>!p.archived||p.id===current).map((p,i)=>nav(p.id,(p.pinned?'★ ':'')+p.name,panelIndex.get(p.id).size,null,i)).join('')+'<div class="navbottom"></div>'+nav('trash','回收站',trash.length,'trash');
  $('#warnings').innerHTML=(Object.keys(errors).length+missing.length?B('errors','有 '+(Object.keys(errors).length+missing.length)+' 份笔记需检查 · 查看详情','note'):'');
  $('#heading').innerHTML='<h1 title="'+E(titleNow())+'">'+E(titleNow())+'</h1><span>'+N(base.length)+(current==='review'||current==='trash'?' 条':' 家企业')+'</span>';
  cards.innerHTML='';bar.innerHTML='';foot.innerHTML='';$('.search').hidden=current==='news';$('#fresh').hidden=['news','review','trash'].includes(current);
@@ -110,6 +117,7 @@ function render(){
  if(stats&&showCards)cards.innerHTML=stat('due','今日待跟进',count('due'),'含逾期 '+count('late')+' 家','calendar')+stat('recent','有新动态',count('recent'),'近 7 天 / 未读','clock')+stat('check','信息待核',count('check'),'核对归属','box')+stat('need',schema.mode==='hr'?'系统信息待补':'客户信息待补',count('need'),'查看缺失项','table');
  let pane=current==='today'?{due:'截至今天',late:'已逾期',today:'今天',soon:'未来 7 天',undated:'待定日期',unset:'未安排',alltask:'全部待办'}:current==='review'?{pending:'待关联',check:'企业待核'}:{};
  if(Object.keys(pane).length)bar.innerHTML='<div class="strip">'+Object.entries(pane).map(([k,v])=>B('stat:'+k,v+' '+N(count(k)),quick===k?'active':'flat')).join('')+'</div>';
+ if(current==='today')$('.strip',bar).insertAdjacentHTML('beforeend',Sales.btn('reportNew','＋ 记跟进','primary'));
  if(p)bar.innerHTML+='<div class="strip"><span class="pill">'+E(p.mode)+'面板</span>'+(p.expiry?'<small>到期 '+E(p.expiry)+'</small>':'')+B('board',expandedBoard?'切换表格':'分区看板','tint')+B('update','更新名单','flat')+B('panel','面板设置','flat')+B('remove','移出面板','flat')+'</div>';
  rows=filtered(base);
  if(sel.size){let visible=new Set(rows.map(a=>a.id));for(let id of sel)if(!visible.has(id))sel.delete(id)}
@@ -129,36 +137,37 @@ function cell(a,k){
  let v=val(a,k);
  if(contactKeys.has(k)&&isCo(a)&&!a.trash)return contactCell(a,k);
  if(isCo(a)&&!a.trash){
-  if(k==='last')return Sales.btn('log:'+a.id,'＋','tint')+' '+E(v||'记跟进');
-  if(k==='pending')return Sales.btn('pending:'+a.id,v+' 条','link');
+  if(k==='logAction')return Sales.btn('log:'+a.id,'＋ 记跟进','tint');
   if(k==='coop')return Sales.btn('business:'+a.id,v,'link');
  }
- if(k==='name')return '<strong>'+E(a.name)+'</strong><small class="idOpen" data-act="open:'+a.id+'">'+E(a.id)+' ↗</small>';
+ if(k==='name')return '<strong>'+E(a.name)+'</strong><small class="idOpen" data-act="open:'+a.id+'">'+E(displayId(a.id))+' ↗</small>';
  if(!v&&v!==0)return '<span class="dim">'+(k==='next'&&facts(a).tasks.length?'待定':'—')+'</span>';
  if(k==='next'){let d=dateDiff(v);return '<span class="pill '+(d<0?'amber':d>0?'quiet':'')+'">'+(d<0?'逾期 '+-d+' 天':d===0?'今天':d===1?'明天':E(v))+'</span>'}
  if(['sources','stage','section','event','tags','priority'].includes(k))return '<span class="pill '+(k==='event'||v==='A'?'amber':k==='sources'?'quiet':v==='已回复'?'green':'')+'">'+E(v)+'</span>';
  return E(v)
 }
 function drawTable(){
- let c=cfg(),cols=visibleCols(),w=cols.map(k=>c.width[k]||baseWidth[k]||144),width=104+w.reduce((s,n)=>s+n,0),pin=i=>i<c.pin?'sticky '+(i===c.pin-1?'last':''):'',left=i=>42+w.slice(0,i).reduce((s,n)=>s+n,0),list=chunk(),max=Math.ceil(rows.length/per);
- $('#stage').innerHTML='<table class="accounts" style="width:'+width+'px"><colgroup><col style="width:42px">'+w.map(x=>'<col style="width:'+x+'px">').join('')+'<col style="width:62px"></colgroup><thead><tr><th class="sticky" style="left:0"><input type="checkbox" id="pageCheck" title="选择本页" '+(list.every(a=>sel.has(a.id))?'checked':'')+'></th>'+cols.map((k,i)=>headCell(k,pin(i),i<c.pin?left(i)+'px':'auto')).join('')+'<th>档案</th></tr></thead><tbody>'+list.map(a=>'<tr data-id="'+a.id+'" class="'+(sel.has(a.id)?'selected':'')+'"><td class="sticky" style="left:0"><input aria-label="选择 '+E(a.name)+'" type="checkbox" data-select="'+a.id+'" '+(sel.has(a.id)?'checked':'')+'></td>'+cols.map((k,i)=>'<td tabindex="0" class="'+pin(i)+'" data-k="'+E(k)+'" style="left:'+(i<c.pin?left(i)+'px':'auto')+'" title="'+E(val(a,k))+'">'+cell(a,k)+'</td>').join('')+'<td>'+B('open:'+a.id,a.trash?'恢复':!isCo(a)?'关联':'查看','link')+'</td></tr>').join('')+'</tbody></table>';
+ let c={...cfg()},cols=visibleCols();
+ if(current!=='trash'&&!(current==='review'&&quick==='pending')){cols.splice(1,0,'logAction');c.pin=c.pin?c.pin+1:0}
+ let w=cols.map(k=>c.width[k]||baseWidth[k]||144),width=104+w.reduce((s,n)=>s+n,0),pin=i=>i<c.pin?'sticky '+(i===c.pin-1?'last':''):'',left=i=>42+w.slice(0,i).reduce((s,n)=>s+n,0),list=chunk(),max=Math.ceil(rows.length/per);
+ $('#stage').innerHTML='<table class="accounts" style="width:'+width+'px"><colgroup><col style="width:42px">'+w.map(x=>'<col style="width:'+x+'px">').join('')+'<col style="width:62px"></colgroup><thead><tr><th class="sticky" style="left:0"><input type="checkbox" id="pageCheck" title="选择本页" '+(list.every(a=>sel.has(a.id))?'checked':'')+'></th>'+cols.map((k,i)=>k==='logAction'?'<th class="'+pin(i)+'" style="left:'+(i<c.pin?left(i)+'px':'auto')+'">跟进</th>':headCell(k,pin(i),i<c.pin?left(i)+'px':'auto')).join('')+'<th>档案</th></tr></thead><tbody>'+list.map(a=>'<tr data-id="'+a.id+'" class="'+(sel.has(a.id)?'selected':'')+'"><td class="sticky" style="left:0"><input aria-label="选择 '+E(a.name)+'" type="checkbox" data-select="'+a.id+'" '+(sel.has(a.id)?'checked':'')+'></td>'+cols.map((k,i)=>'<td tabindex="0" class="'+pin(i)+'" data-k="'+E(k)+'" style="left:'+(i<c.pin?left(i)+'px':'auto')+'" title="'+E(val(a,k))+'">'+cell(a,k)+'</td>').join('')+'<td>'+B('open:'+a.id,a.trash?'恢复':!isCo(a)?'关联':'查看','link')+'</td></tr>').join('')+'</tbody></table>';
  $('#footer').innerHTML='<div class="line tips">'+icon('edit')+' 双击编辑　回车保存　Tab 下一格　Esc 取消</div><div class="line push">'+B('undo','撤销','link',undo?'':'disabled')+pageSelect()+B('prev','‹','flat',page?'':'disabled')+'<input id="pageN" aria-label="页码" value="'+(page+1)+'"> / '+N(max)+B('next','›','flat',page+1<max?'':'disabled')+'　'+N(page*per+1)+' – '+N(page*per+list.length)+' / '+N(rows.length)+'</div>';
  $('#pageSize').onchange=e=>changeSize(+e.target.value);
  $('#pageN').onchange=e=>{page=Math.max(0,Math.min(max-1,Math.trunc(Number(e.target.value)||1)-1));repaint()};
  $('#pageN').onkeydown=e=>{if(e.key==='Enter')e.target.blur()};
  $('#pageCheck').onchange=e=>{for(let a of list)e.target.checked?sel.add(a.id):sel.delete(a.id);render()};
  $$('[data-select]').forEach(t=>t.onchange=()=>{if(t.checked)sel.add(t.dataset.select);else sel.delete(t.dataset.select);render()});
- bindHeaders(cols);
+ bindHeaders(cols.filter(k=>k!=='logAction'),cols,c.pin);
 }
 function drawBoard(p){
  let stage=$('#stage'),sections=uniq([...p.sections,...rows.map(a=>val(a,'section'))]);
- stage.innerHTML='<div class="board">'+sections.map(s=>{let group=rows.filter(a=>val(a,'section')===s);return '<div class="lane" data-sec="'+E(s)+'"><div class="between"><strong>'+E(s)+'</strong><span class="pill">'+group.length+'</span></div>'+group.slice(0,80).map(a=>'<div class="card" draggable="true" data-card="'+a.id+'"><strong>'+E(a.name)+'</strong><small>'+E([a.city,a.industry].filter(Boolean).join(' · '))+'</small><p>'+E(val(a,'memo'))+'</p><div class="between">'+cell(a,'next')+B('open:'+a.id,'查看','link')+'</div></div>').join('')+(group.length>80?'<small>仅显示前 80 家，切换至表格查看全部</small>':'')+'</div>'}).join('')+'</div>';
+ stage.innerHTML='<div class="board">'+sections.map(s=>{let group=rows.filter(a=>val(a,'section')===s);return '<div class="lane" data-sec="'+E(s)+'"><div class="between"><strong>'+E(s)+'</strong><span class="pill">'+group.length+'</span></div>'+group.slice(0,80).map(a=>'<div class="card" draggable="true" data-card="'+a.id+'"><strong>'+E(a.name)+'</strong><small>'+E([a.city,a.industry].filter(Boolean).join(' · '))+'</small><p>'+E(val(a,'memo'))+'</p><div class="between">'+cell(a,'next')+cell(a,'logAction')+B('open:'+a.id,'查看','link')+'</div></div>').join('')+(group.length>80?'<small>仅显示前 80 家，切换至表格查看全部</small>':'')+'</div>'}).join('')+'</div>';
  $$('[data-card]').forEach(el=>el.ondragstart=e=>e.dataTransfer.setData('text/plain',el.dataset.card));
  $$('.lane').forEach(el=>{el.ondragover=e=>{e.preventDefault();el.classList.add('over')};el.ondragleave=()=>el.classList.remove('over');el.ondrop=async e=>{e.preventDefault();el.classList.remove('over');let id=e.dataTransfer.getData('text/plain');if(panelIndex.get(p.id).has(id))await setLocal(p,id,'section',el.dataset.sec)}});
  $('#footer').innerHTML='拖动企业卡片调整本面板分区。企业的跟进阶段保持原值。'
 }
 async function setLocal(p,id,k,v){let key=k==='memo'?'memos':'places';return save(p,{ids:uniq([...p.ids,id]),[key]:{...p[key],[id]:v}})}
-const notEditable=['coop','registered','pending','id','count','created'];
+const notEditable=['coop','logAction','id','count','created'];
 function editCell(td){
  if(edit||!td)return;
  let a=get(td.parentElement.dataset.id),k=td.dataset.k,p=pnow(),v=val(a,k);
@@ -254,10 +263,10 @@ $('#dismiss').onclick=dismiss;$('#overlay').onclick=e=>{if(e.target.id==='overla
 document.onkeydown=e=>{if(e.key==='Escape'&&!$('#overlay').hidden&&!e.isComposing)dismiss()};
 $('#lens').innerHTML=icon('search');$('#fresh').innerHTML=icon('sync')+'刷新动态';$('#fresh').onclick=()=>act('fresh');$('#new').onclick=()=>intake(pnow());$('#expand').onclick=()=>document.body.classList.toggle('expand');
 let debounce;$('#query').oninput=e=>{clearTimeout(debounce);debounce=setTimeout(()=>{q=e.target.value;page=0;sel.clear();repaint()},140)};
-$('#sync').onclick=async()=>{await api('/api/scan',{});await loadSchema();await reload();toast('已检查 Obsidian 文件变动')};
+$('#sync').onclick=async()=>{const h=await api('/api/health');if(h.release!=='3.0.0'&&!dirty&&!edit){location.reload();return}await api('/api/scan',{});await loadSchema();await reload();toast('已检查 Obsidian 文件变动')};
 window.CRM={all:()=>companies,panels:resolved,modal,close,toast,api,patch,reload,open:id=>openCard(id),today,esc:E};
 document.addEventListener('DOMContentLoaded',async()=>{
- try{await loadSchema();await reload();let id=location.hash.slice(1);if(get(id))openCard(id)}catch(e){fail(e);$('#status').textContent='连接中断'}
+ try{await loadSchema();await reload();let id=resolveAccount(location.hash.slice(1));if(get(id))openCard(id)}catch(e){fail(e);$('#status').textContent='连接中断'}
  setInterval(async()=>{if(document.hidden||refreshing)return;refreshing=true;try{await reload(false)}catch{$('#status').textContent='连接中断 · 请重启'}finally{refreshing=false}},6000)
 });
 

@@ -2,7 +2,7 @@
 const field=(k,v='',label=labels[k]||k,opts=null,placeholder='')=>'<label class="field">'+E(label)+(opts?'<select data-f="'+E(k)+'">'+options(opts,v)+'</select>':'<input data-f="'+E(k)+'" value="'+E(str(v))+'" placeholder="'+E(placeholder)+'" '+(calendarKeys.includes(k)||k==='expiry'?'type="date"':'')+(choices[k]?' list="choice-'+k+'"':'')+'>'+(choices[k]?'<datalist id="choice-'+k+'">'+options(choices[k])+'</datalist>':''))+'</label>';
 const fields=(keys,a)=>keys.map(k=>field(k,a[k])).join(''),vals=el=>Object.fromEntries($$('[data-f]',el).map(i=>[i.dataset.f,i.type==='checkbox'?i.checked:lists.includes(i.dataset.f)?split(i.value):i.value.trim()])),bottom=(name='保存',more='')=>'<div class="bottom">'+more+B('close','取消','flat')+'<button type="button" class="primary" id="ok">'+name+'</button></div>', bindSave=(el,fn)=>{$('#ok',el).onclick=async e=>{let btn=e.currentTarget;btn.disabled=true;try{await fn()}catch(err){fail(err)}finally{btn.disabled=false}}},checkbox=(key,label,yes)=>'<label class="check"><input type="checkbox" data-f="'+E(key)+'" '+(yes?'checked':'')+'>'+E(label)+'</label>';
 const model={
- tasks:['跟进待办',{title:'待办事项',date:'预定日期',done:'已完成'}],
+ tasks:['跟进待办',{title:'待办事项',date:'预定日期',time:'截止时间',done:'已完成'}],
  logs:['跟进记录',{date:'跟进时间',text:'沟通记录'}],
  contacts:['联系人',{name:'姓名',title:'职务',phone:'电话',mobile:'手机',email:'邮箱',status:'联系状态',source:'来源',notes:'备注'}],
  systems:['业务系统明细',{type:'类型',vendor:'厂商',product:'产品',scope:'适用范围',status:'使用状态',date:'核实日期',expiry:'到期日期',notes:'备注'}],
@@ -23,7 +23,7 @@ function setupRecords(el){
  })
 }
 function records(el,k){return $$('[data-list="'+k+'"] .record',el).map(x=>({...JSON.parse(x.dataset.origin||'{}'),...vals(x)})).filter(r=>Object.entries(r).some(([key,v])=>!['done','date','status','source','verified','read'].includes(key)&&v))}
-function listEditor(k,arr){return '<div class="between gap"><h3>'+model[k][0]+' · '+A(arr).length+'</h3><button class="tint" data-add="'+k+'">＋ 新增</button></div><div data-list="'+k+'">'+A(arr).map(r=>record(k,r)).join('')+'</div>'}
+function listEditor(k,arr,id){return '<div class="between gap"><h3>'+model[k][0]+' · '+A(arr).length+'</h3>'+(id?'':'<button class="tint" data-add="'+k+'">＋ 新增</button>')+'</div><div data-list="'+k+'">'+A(arr).map(r=>record(k,r)).join('')+'</div>'}
 function openCard(id,start='资料'){
  const a=get(id);if(!a)return toast('请先选择一条记录');
  if(a.trash)return trashIt([a],false);
@@ -33,15 +33,15 @@ function openCard(id,start='资料'){
  let url='obsidian://open?vault=ClientBook&file='+encodeURIComponent(a.path);
  let panes={
 
- '资料':'<div class="grid" id="basic">'+fields(keys,a)+customFields(a)+'</div><div class="muted gap">别名、标签、来源及关联 ID 可用顿号分隔。核对完毕后可清空待核事项。</div><label class="field">笔记<textarea rows="6" id="memoText">'+E(a.notes)+'</textarea></label>',
- '跟进':Sales.quick(a)+listEditor('tasks',a.tasks)+listEditor('logs',a.logs),
+ '资料':'<div class="grid" id="basic">'+fields(keys,{...a,related:A(a.related).map(displayId)})+customFields(a)+'</div><div class="muted gap">别名、标签、来源及关联 ID 可用顿号分隔。核对完毕后可清空待核事项。</div><label class="field">笔记<textarea rows="6" id="memoText">'+E(a.notes)+'</textarea></label>',
+ '跟进':Sales.quick(a)+listEditor('logs',a.logs,a.id)+listEditor('tasks',a.tasks),
  [viewLabel('业务系统')]:'<div class="grid chunk" id="sys">'+fields(systems,a)+'</div>'+listEditor('systems',a.systems),
  '联系人':Sales.btn('network:'+a.id,'任职经历与引荐路径','tint')+listEditor('contacts',a.contacts),
  '企业动态':listEditor('news',a.news),
  '项目与人脉':Sales.card(a),
- '关联与面板':'<h3 class="gap">所在面板</h3><div class="line chunk">'+membership(id).map(p=>'<span class="pill">'+E(p.name)+' · '+E(val(a,'section',p))+'</span>').join('')+'<button id="manageJoin" class="flat">调整归属</button></div><h3 class="gap">相关企业</h3><div class="block">'+companies.filter(b=>b.id!==a.id&&(a.related?.includes(b.id)||b.related?.includes(id)||a.brand&&b.brand===a.brand)).map(b=>'<button data-related="'+b.id+'">'+E(b.name)+' · '+b.id+'</button>').join('')+'<small>共享品牌或关联 ID 的企业会显示在这里。历史编号 '+E(str(a.oldIds)||'无')+'</small></div><button class="tint" id="lookup">查找相似企业并合并</button>'
+ '关联与面板':'<h3 class="gap">所在面板</h3><div class="line chunk">'+membership(id).map(p=>'<span class="pill">'+E(p.name)+' · '+E(val(a,'section',p))+'</span>').join('')+'<button id="manageJoin" class="flat">调整归属</button></div><h3 class="gap">相关企业</h3><div class="block">'+companies.filter(b=>b.id!==a.id&&(a.related?.includes(b.id)||b.related?.includes(id)||a.brand&&b.brand===a.brand)).map(b=>'<button data-related="'+b.id+'">'+E(b.name)+' · '+E(displayId(b.id))+'</button>').join('')+'<small>共享品牌或关联 ID 的企业会显示在这里。历史编号 '+E(A(a.oldIds).map(displayId).join('、')||'无')+'</small></div><button class="tint" id="lookup">查找相似企业并合并</button>'
  };
- let el=modal(a.name,'<div class="between"><div class="line"><strong>'+a.id+'</strong><span class="muted">'+E(str(a.sources))+'</span></div><a href="'+E(url)+'">用 Obsidian 打开 ↗</a></div><nav>'+Object.keys(panes).map(k=>'<button data-tab="'+k+'">'+k+(k==='联系人'?' '+A(a.contacts).length:'')+'</button>').join('')+'</nav>'+Object.entries(panes).map(([k,h])=>'<div class="tabPane" data-pane="'+k+'">'+h+'</div>').join('')+'<datalist id="crmstatus">'+options(['正常','已核实','待核实','已回复','停联','已离职','疑似退信','归属待核','退订'])+'</datalist>'+bottom('保存档案','<button id="delCard" class="danger">删除</button><span class="push"></span>'),900);
+ let el=modal(a.name,'<div class="between"><div class="line"><strong>'+E(displayId(a.id))+'</strong><span class="muted">'+E(str(a.sources))+'</span></div><a href="'+E(url)+'">用 Obsidian 打开 ↗</a></div><nav>'+Object.keys(panes).map(k=>'<button data-tab="'+k+'">'+k+(k==='联系人'?' '+A(a.contacts).length:'')+'</button>').join('')+'</nav>'+Object.entries(panes).map(([k,h])=>'<div class="tabPane" data-pane="'+k+'">'+h+'</div>').join('')+'<datalist id="crmstatus">'+options(['正常','已核实','待核实','已回复','停联','已离职','疑似退信','归属待核','退订'])+'</datalist>'+bottom('保存档案','<button id="delCard" class="danger">删除</button><span class="push"></span>'),900);
  function tab(k){$$('[data-pane]',el).forEach(x=>x.hidden=x.dataset.pane!==k);$$('[data-tab]',el).forEach(x=>x.className=x.dataset.tab===k?'active':'flat')}
  tab(start);setupRecords(el);
  function leave(){return !dirty||confirm('离开档案会放弃未保存的编辑，继续吗？')}
@@ -49,6 +49,7 @@ function openCard(id,start='资料'){
  $('#delCard').onclick=()=>{if(leave())trashIt([a],true)};$('#manageJoin').onclick=()=>{if(leave())join([a],true)};$('#lookup').onclick=()=>{if(leave())intake(null,a)};
  bindSave(el,async()=>{
  let raw={...vals($('#basic')),...vals($('#sys')),notes:$('#memoText').value,custom:readCustom($('#basic'),a)};
+ if(raw.related)raw.related=raw.related.map(resolveAccount);
  for(let k of Object.keys(model)){
   let items=records(el,k);
   if(k==='logs')for(const r of items)if(!r.kind)r.kind='待归类';
@@ -69,7 +70,7 @@ async function trashIt(items,trash){
  bindSave(el,async()=>{await mass(items.map(a=>({id:a.id,rev:a.rev,trash})));sel.clear();close();await reload();toast(trash?'已移入回收站':'已恢复')})
 }
 function mergeDialog(a,b){
- let el=modal('选择保留的企业 ID','<p class="gap">另一份档案的联系人、跟进、待办和面板关系将一并转入。下一页可以核对字段差异。</p>'+[a,b].map(x=>'<button class="candidate" data-keep="'+x.id+'">'+E(x.name)+' · '+x.id+'</button>').join(''),550);
+ let el=modal('选择保留的企业 ID','<p class="gap">另一份档案的联系人、跟进、待办和面板关系将一并转入。下一页可以核对字段差异。</p>'+[a,b].map(x=>'<button class="candidate" data-keep="'+x.id+'">'+E(x.name)+' · '+E(displayId(x.id))+'</button>').join(''),550);
  el.onclick=e=>{let id=e.target.dataset.keep;if(id)intake(null,id===a.id?b:a,get(id))}
 }
 function filterHTML(rule){
@@ -103,8 +104,8 @@ function columnForm(initial=visibleCols()){
  bindSave(el,()=>{c.pin=Number($('#pin').value);if(resetWidth)c.width={};setCols(cols);close();render()})
 }
 function manageBoards(){
- let el=modal('我的面板','<div class="line gap">'+B('createPanel','＋ 新建面板','primary')+'</div>'+boards.map(p=>'<div class="between record"><div><strong>'+E(p.name)+'</strong><small>'+E(p.mode)+' · '+panelIndex.get(p.id).size+' 家 '+(p.archived?' · 已归档':'')+'</small></div><div class="line"><button data-info="'+p.id+'">设置</button><button class="flat" data-copy="'+p.id+'">复制</button></div></div>').join(''),620);
- el.onclick=e=>{let d=e.target.dataset;if(d.info)panelForm(get(d.info));if(d.copy){let p=get(d.copy);panelForm(null,p.ids.map(get).filter(Boolean),{...p,name:p.name+' 副本'})}}
+ let el=modal('我的面板','<div class="line gap">'+B('createPanel','＋ 新建面板','primary')+'</div>'+boards.map((p,i)=>'<div class="between record"><div><strong>'+E(p.name)+'</strong><small>'+E(p.mode)+' · '+panelIndex.get(p.id).size+' 家 '+(p.archived?' · 已归档':'')+'</small></div><div class="line">'+[-1,1].map(dir=>'<button class="flat" data-move="'+i+'" data-dir="'+dir+'" '+(!boards[i+dir]||!!p.pinned!==!!boards[i+dir].pinned?'disabled':'')+'>'+(dir<0?'↑ 上移':'↓ 下移')+'</button>').join('')+'<button data-info="'+p.id+'">设置</button><button class="flat" data-copy="'+p.id+'">复制</button></div></div>').join(''),620);
+ el.onclick=e=>{let d=e.target.dataset;if(d.move!==undefined){let i=+d.move,j=i+Number(d.dir),order=boards.map(p=>p.id);[order[i],order[j]]=[order[j],order[i]];remember('boardOrder',order);let top=el.scrollTop;reindex();render();manageBoards();$('#content').scrollTop=top;return}if(d.info)panelForm(get(d.info));if(d.copy){let p=get(d.copy);panelForm(null,p.ids.map(get).filter(Boolean),{...p,name:p.name+' 副本'})}}
 }
 function panelForm(p,list=[],initial={}){
  let a=p||{sections:['待补资料','重点跟进','已沟通'],mode:'手选',...initial};

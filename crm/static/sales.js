@@ -16,12 +16,10 @@ const Sales=(()=>{
  }
  const money=r=>r.amount?Number(r.amount).toLocaleString('zh-CN')+' '+(r.currency||'CNY'):'金额待定';
  const projectOpts=a=>[['','未指定项目'],...A(a.deals).map(x=>[x.uid,x.name])];
- const pending=r=>r.required==='需登记'&&r.status!=='已登记';
- const status=r=>r.required==='需登记'?r.status||'待补录':r.required||'未判断';
  const kinds=['对客沟通','批量触达','内部工作','资料维护','待归类'],channels=['电话','微信','邮件','拜访','会议','领英','转介绍','其他'];
- const required=['需登记','无需登记','未判断'],answers=['未知','有回应','无回应'];
+ const answers=['未知','有回应','无回应'];
  const outcome=['','确认需求','关键人参与','约见','约定评估','报价','商务推进','明确决策条件','签约','暂缓','无进展'];
- const inline=r=>field('kind',r.kind||(r.text?'待归类':'对客沟通'),'活动类型',kinds)+field('channel',r.channel||'','沟通方式',['',...channels])+field('required',r.required||(r.text?'未判断':'需登记'),'公司 CRM',required);
+ const inline=r=>field('kind',r.kind||(r.text?'待归类':'对客沟通'),'活动类型',kinds)+field('channel',r.channel||'','沟通方式',['',...channels]);
  const entries=a=>A(a.agreements).length?a.agreements:a.stage==='已签约'?[{name:'签约资料待补',status:'已签约'}]:[];
  const contractState=r=>['解约','终止','到期'].includes(r.status)||r.expiry&&r.expiry<today()?'历史客户':r.start&&r.start>today()?'待生效':!r.signed||!parse(r.lines).length||!r.expiry?'已签约待补':'在约';
  const cooperation=a=>{
@@ -30,16 +28,15 @@ const Sales=(()=>{
  };
  function value(a,k){
   if(k==='coop')return cooperation(a);
-  if(k==='registered')return A(a.logs).map(r=>r.confirmed||'').sort().pop()?.slice(0,10)||'';
-  return A(a.logs).filter(pending).length
+  return ''
  }
  function navItems(){
-  let backlog=0,deal=0,people=0,signed=0,log=0;
+  let meetings=0,deal=0,people=0,signed=0,log=0;
   for(let a of companies){
-   backlog+=value(a,'pending');log+=A(a.logs).length;deal+=A(a.deals).length;
+   meetings+=A(a.logs).filter(r=>r.meeting||r.channel==='会议').length;log+=A(a.logs).length;deal+=A(a.deals).length;
    people+=A(a.contacts).length;signed+=+!!entries(a).length
   }
-  return [['reports',log,'table'],['pending',backlog,'sync'],['deals',deal,'box'],['pool',signed,'calendar'],['network',people,'search']].map(([k,n,i])=>nav(k,titleMap[k],n,i)).join('')
+  return [['reports',log,'table'],['meetings',meetings,'calendar'],['growth',null,'clock'],['deals',deal,'box'],['pool',signed,'calendar'],['network',people,'search']].map(([k,n,i])=>nav(k,titleMap[k],n,i)).join('')
  }
  function draw(){
   const fn=S.views[current];if(!fn)return false;
@@ -63,7 +60,7 @@ const Sales=(()=>{
  function match(...args){return !q||norm(args.join(' ')).includes(norm(q))}
  function picker(kind,callback){
   const el=form('选择企业 · '+kind,'<div class="grid two">'+input('search','企业名称、品牌或编号')+'</div><div class="picklist"></div>');
-  const show=()=>{$('.picklist',el).innerHTML=companies.filter(a=>facts(a).hay.includes(norm(data(el).search))).slice(0,40).map(a=>'<button class="navline" data-company="'+a.id+'">'+E(a.name)+' · '+a.id+'</button>').join('')||'没有匹配的企业'};
+  const show=()=>{$('.picklist',el).innerHTML=companies.filter(a=>facts(a).hay.includes(norm(data(el).search))).slice(0,40).map(a=>'<button class="navline" data-company="'+a.id+'">'+E(a.name)+' · '+E(displayId(a.id))+'</button>').join('')||'没有匹配的企业'};
   getX(el,'search').oninput=show;show();getX(el,'search').focus();
   el.onclick=e=>{if(e.target.dataset.company)callback(get(e.target.dataset.company))}
  }
@@ -72,43 +69,13 @@ const Sales=(()=>{
  }
  const csv=rows=>'\uFEFF'+rows.map(row=>row.map(v=>{let s=str(v);return '"'+(/^[\s]*[=+@-]/.test(s)?"'":'')+s.replaceAll('"','""')+'"'}).join(',')).join('\r\n');
  function replace(a,k,i,obj){const arr=A(a[k]).slice();if(i>=0)arr[i]=obj;else arr.push(obj);return arr}
- const quick=a=>'<div class="sale-choice">'+btn('log:'+a.id,'＋ 记跟进','primary')+btn('business:'+a.id,'项目与合同','tint')+btn('timeline:'+a.id,'跟进详情 · 附会议 TXT','tint')+btn('pending:'+a.id,'CRM 待处理 '+value(a,'pending'))+'</div>';
+ const quick=a=>'<div class="sale-choice">'+btn('log:'+a.id,'＋ 记跟进','primary')+btn('business:'+a.id,'项目与合同','tint')+btn('timeline:'+a.id,'跟进详情 · 附会议 TXT','tint')+'</div>';
  const card=a=>'<div class="sales">'+quick(a)+line(tag(cooperation(a)),E(A(a.deals).map(d=>d.name+' · '+d.stage).join(' / ')||'暂无商机'),btn('network:'+a.id,'人脉关系','link'))+'</div>';
  function timeline(a,project=''){
   const logs=A(a.logs).map((r,i)=>({r,i})).filter(x=>!project||x.r.project===project).sort((x,y)=>y.r.date.localeCompare(x.r.date));
-  form(a.name+' · 跟进详情',quick(a)+logs.map(({r,i})=>line(E(r.date||'日期待补')+info([r.channel,r.participants].filter(Boolean).join(' · ')),E(r.text)+info([r.outcome,status(r),r.uid].filter(Boolean).join(' · ')),btn('log:'+a.id+':'+i,'编辑')+btn('meeting:'+a.id+':'+i,r.meeting?'查看会议':'附 TXT','tint'))).join('')+(logs.length?'':'<p>先记录一次沟通，再添加会议转写。</p>'),null,'',1080)
+  form(a.name+' · 跟进详情',quick(a)+logs.map(({r,i})=>line(E(r.date||'日期待补')+info([r.channel,r.participants].filter(Boolean).join(' · ')),E(r.text)+info([r.outcome,r.sourceLabel,r.uid].filter(Boolean).join(' · ')),btn('log:'+a.id+':'+i,'编辑')+btn('meeting:'+a.id+':'+i,r.meeting?'查看会议':'附 TXT','tint'))).join('')+(logs.length?'':'<p>先记录一次沟通，再添加会议转写。</p>'),null,'',1080)
  }
- function log(a,i=-1,project=''){
-  i=Number(i);const r=A(a.logs)[i]||{},recent=A(a.logs).find(x=>x.external)||{};
-  const options=A(a.contacts).map((p,n)=>'<label class="check"><input type="checkbox" data-part="'+n+'" '+(p.pid&&split(r.people||'').includes(p.pid)?'checked':'')+'>'+E(p.name+' '+p.title)+'</label>').join('');
-  const el=form(a.name+' · '+(i<0?'记跟进':'编辑跟进'),grid(
-   input('date','发生时间',r.date??today()),input('kind','活动类型',r.kind||(i<0?'对客沟通':'待归类'),kinds),input('channel','沟通方式',r.channel||'',['',...channels]),
-   input('text','沟通内容',r.text,'area'),input('project','关联商机',r.project||project,projectOpts(a)),input('participants','参与人或职能',r.participants),input('response','客户回应',r.response,answers))+
-   (options?'<details><summary>选择参与人 · 保留当时身份</summary><div class="sale-choice">'+options+'</div></details>':'')+
-   '<h3>本次进展</h3><div class="sale-choice">'+outcome.slice(1).map(x=>'<label class="check"><input type="checkbox" data-progress="'+x+'" '+(split(r.outcome||'').includes(x)?'checked':'')+'>'+x+'</label>').join('')+'</div>'+
-   grid(input('next','下次行动',r.next),input('due','待办日期',r.due,'date'),input('required','公司 CRM',r.required||(i<0?read('defaultCRM','需登记'):'未判断'),required))+
-   '<details '+(i>=0?'open':'')+'><summary>外部登记 · '+E(status(r))+'</summary>'+grid(input('target','目标系统',r.target||recent.target||'company-crm'),input('external','外部企业编号',r.external||recent.external),input('summary','允许交给 Agent 的摘要',r.summary,'area'))+'</details>'+
-   (i>=0?btn('meeting:'+a.id+':'+i,r.meeting?'查看会议分析':'附本地会议 TXT','tint'):''),
-   async(v,root)=>{
-    if(!v.text||v.date&&!S.dayValid(v.date))throw Error('请填写内容并核对发生时间，如 2026-12-18 14:00');
-    if(v.due&&!v.next)throw Error('请填写对应待办事项');
-    let contacts=A(a.contacts).map(p=>({...p})),chosen=$$('[data-part]:checked',root).map(x=>contacts[+x.dataset.part]);
-    for(let p of chosen)if(!p.pid)p.pid=uid('PER');
-    const people=chosen.map(p=>p.pid).join('、');
-    const item={...r,...v,uid:r.uid||uid('ACT'),people,outcome:$$('[data-progress]:checked',root).map(x=>x.dataset.progress).join('、')};
-    if(people!==r.people&&chosen.length&&!v.participants)item.participants=chosen.map(p=>p.name+' '+p.title).join('、');
-    const ch={logs:replace(a,'logs',i,item)};
-    if(chosen.length)ch.contacts=contacts;
-    if(v.next!==r.next||v.due!==r.due){
-     const tasks=A(a.tasks).slice(),n=tasks.findIndex(t=>t.activity===item.uid&&!t.done);
-     if(v.next)ch.tasks=replace(a,'tasks',n,{...tasks[n],title:v.next,date:v.due,activity:item.uid,project:v.project,done:false});
-     else if(n>=0){tasks.splice(n,1);ch.tasks=tasks}
-    }
-    await save(a,ch);close();toast('跟进已保存')
-   },'保存跟进');
-  getX(el,'kind').onchange=e=>{getX(el,'required').value=e.target.value==='对客沟通'?read('defaultCRM','需登记'):'无需登记'};
-  if(r.sentBatch)for(const k of ['target','external'])getX(el,k).disabled=true
- }
+ function log(...args){return S.quickLog(...args)}
  const dealKinds=['新签','续约','扩容','交叉销售','集团扩展'],stages=['初步接触','需求确认','方案沟通','技术评估','商务谈判','已签约','暂缓','已关闭'];
  function deal(a,i=-1,signal=-1){
   i=+i;let d=A(a.deals)[i]||{},sig=A(a.signals)[signal];
@@ -172,7 +139,7 @@ const Sales=(()=>{
    line('关键人与决策条件',E([d.owner,d.risk].filter(Boolean).join(' / ')||'待补'),btn('network:'+id,'引荐路径'))+
    line('待办',E(A(a.tasks).filter(t=>!t.done&&t.project===d.uid).map(t=>t.date+' '+t.title).join('\n')||'暂无'),btn('deal:'+id+':'+i,'编辑项目'))+
    '<div class="sale-choice">'+btn('log:'+id+':-1:'+d.uid,'＋ 项目跟进','primary')+btn('compare:'+id+':'+i,'跨会议对比','tint')+'</div>'+
-   logs.map(({r,n})=>line(E(r.date)+info(status(r)),E(r.text)+info(r.participants),btn('log:'+id+':'+n,'编辑')+btn('meeting:'+id+':'+n,r.meeting?'会议分析':'附 TXT'))).join(''),null,'',1000)
+   logs.map(({r,n})=>line(E(r.date)+info(r.channel),E(r.text)+info(r.participants),btn('log:'+id+':'+n,'编辑')+btn('meeting:'+id+':'+n,r.meeting?'会议分析':'附 TXT'))).join(''),null,'',1000)
  }
  function opportunityView(root,tools,f){
   const pool=current==='pool',range=Number(read('renewDays',90));
@@ -209,7 +176,7 @@ const Sales=(()=>{
     E(active?[...risk,...opps.map(o=>o.name+' · '+o.stage),...signals.map(s=>s.status+' · '+s.reason)].join(' / '):'已暂停触达'),btn('business:'+a.id,'客户经营','tint')+btn('deal:'+a.id,'＋ 商机')):
    line('<strong>'+E(d.name)+'</strong>'+info(a.name),tag(d.stage)+' '+E(d.kind+' · '+money(d))+info([d.due,d.owner,d.risk].filter(Boolean).join(' / ')),btn('overview:'+a.id+':'+i,'项目全貌','tint')+btn('deal:'+a.id+':'+i,'编辑')),pool?'家':'项',pool?'选择「已签约」后企业会自动进入这里。':'点击「新建商机」，把同一企业的不同需求分开跟进。')
  }
- Object.assign(S,{uid,parse,btn,tag,info,input,getX,grid,data,form,line,match,picker,bindTools,list,download,csv,replace,projectOpts,dealKinds,kinds,required,channels,status,pending,entries,value,cooperation,inline,quick,card,nav:navItems,draw,log,business,timeline,
+ Object.assign(S,{uid,parse,btn,tag,info,input,getX,grid,data,form,line,match,picker,bindTools,list,download,csv,replace,projectOpts,dealKinds,kinds,channels,answers,outcome,entries,value,cooperation,inline,quick,card,nav:navItems,draw,log,business,timeline,
   dayValid:v=>/^\d{4}-\d\d-\d\d(?:[ T](?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?)?$/.test(v)&&Number.isFinite(Date.parse(v.slice(0,10)))&&new Date(v.slice(0,10)).toISOString().slice(0,10)===v.slice(0,10),
   enter(k){S.filters={};S.offset=0;$('#query').placeholder='查公司、品牌、联系人或 ID';S.selection?.clear();S.excluded?.clear()}
  });

@@ -116,7 +116,7 @@ function draggableOrder(nodes,sourceOf,drop){
   }
  }
 }
-function bindHeaders(cols){
+function bindHeaders(cols,screenCols=cols,pinned=cfg().pin){
  const heads=$$('th[data-order]'),c=cfg(),stage=$('#stage');
  draggableOrder(heads,el=>el.dataset.order,(from,to,after)=>{moveColumn(cols,from,to,after);setCols(cols);render()});
  for(const th of heads){
@@ -129,8 +129,8 @@ function bindHeaders(cols){
    function move(ev){
     const w=Math.round(Math.max(82,Math.min(650,width+(ev.clientX-origin)*100/prefs.scale)));
     c.width[k]=w;col.style.width=w+'px';table.style.width=total+w-width+'px';
-    for(let i=th.cellIndex;i<c.pin&&i<heads.length;i++){
-     const left=42+cols.slice(0,i).reduce((n,key)=>n+(c.width[key]||baseWidth[key]||144),0);
+    for(let i=th.cellIndex;i<pinned&&i<screenCols.length;i++){
+     const left=42+screenCols.slice(0,i).reduce((n,key)=>n+(c.width[key]||baseWidth[key]||144),0);
      for(const tr of table.rows)tr.cells[i+1].style.left=left+'px'
     }
    }

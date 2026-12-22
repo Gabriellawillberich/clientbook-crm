@@ -85,7 +85,7 @@
   const selected=choose(el,companies.filter(x=>x.id!==a.id),x=>x.name+' · '+x.id,x=>x.id)
  }
  function job(a,i,n=-1){
-  n=+n;const p={a,i:+i},r=A(a.jobs)[n]||{},old=companies.find(x=>x.id===r.company),display=a=>a.name+' · '+a.id;
+  n=+n;const p={a,i:+i},r=A(a.jobs)[n]||{},old=companies.find(x=>x.id===r.company),display=a=>a.name+' · '+displayId(a.id);
   const el=form('任职经历 · '+a.contacts[i].name,input('lookup','企业名称或编号 · 点击候选关联，未建档时可只留名称',old?display(old):r.employer)+'<div class="picklist"></div>'+
    grid(input('title','职务',r.title),input('current','任职关系',r.current,['曾任职','现任','兼职','待核实']),input('status','核实情况',r.status,['待核实','已确认']),input('start','入职年月',r.start),input('end','离职年月',r.end),input('source','来源或领英链接',r.source||'领英'),input('verified','获知日期',r.verified||today(),'date')),async v=>{
     const target=selected();
@@ -141,7 +141,7 @@
    S.list(choices,p=>line('<strong>'+E(p.c.name||'未署名')+'</strong>'+info(p.c.title+' · '+p.a.name),
     (p.c.direct==='是'?tag('直接认识'):'')+E(pathText(p))+
     info(p.jobs.map(j=>j.r.current+' · '+(j.company?.name||j.r.employer)+(j.overlaps?.length?' 与 '+j.overlaps.join('、')+' 任职年份重叠，待核实':'')).join(' / ')||p.c.status),
-    btn('person:'+p.key,'联系人详情','tint')+btn('job:'+p.key,'＋ 任职')+btn('tie:'+p.key,'认识谁')),'人')
+    btn('contactLog:'+p.key,'＋ 记跟进','tint')+btn('person:'+p.key,'联系人详情','tint')+btn('job:'+p.key,'＋ 任职')+btn('tie:'+p.key,'认识谁')),'人')
  };
  Object.assign(S.actions,{job,tie,movePerson,person,editPerson:a=>openContacts(a),addPerson:()=>S.picker('新增联系人',a=>{openCard(a.id,'联系人');$('[data-add="contacts"]').click()}),
   network:a=>{close();go('network');if(a){S.filters.id=a.id;render()}},
@@ -162,15 +162,16 @@
   [/安排|会议|下周|时间|提供|发送|承诺/,'承诺与时间','项目协调人','协调材料或时间','具体由谁在何时完成？']
  ];
  function analyze(text){
-  const output=[];
+  const output=[],seen=new Set();let speaker='未识别';
   text.split(/\r?\n/).forEach((raw,i)=>{
-   const v=raw.trim();if(!v||output.length>=100)return;
-   const m=v.match(/^(?:\[?\d{1,2}:\d\d(?::\d\d)?\]?\s*)?([^：:\n]{1,24})[：:]\s*(.+)$/);
-   const quote=m?m[2]:v,person=m?m[1]:'未识别';
+   const v=raw.trim();if(!v)return;
+   const m=S.speech(v);if(m)speaker=m.label;
+   const person=speaker,quote=m?m.quote:v;
+   if(!quote)return;
    const matched=rules.filter(([re])=>re.test(quote));
-   if(!matched.length&&(!m||output.length>=30))return;
-   for(const [,issue,role,interest,question] of matched.length?matched:[[null,'待归类','待核实','','发言对应的诉求是什么？']]){
-    if(output.length>=100)break;
+   for(const [,issue,role,interest,question] of matched){
+    const stance=/反对|不同意|不接受/.test(quote)?'提出异议':/担心|风险|先|如果|但|要求|能否/.test(quote)?'提出条件':/同意|支持|愿意/.test(quote)?'表达支持':'待核实';
+    const key=JSON.stringify([person,issue,stance]);if(seen.has(key))continue;seen.add(key);
     const indirect=/听说|转述|他说|她说|领导说|财务说|表示|据说/.test(quote);
     output.push({at:i+1,person,issue,role,interest,question,authority:'未知',source:indirect?'他人转述':'分析假设',stance:/反对|不同意|不接受/.test(quote)?'提出异议':/担心|风险|先|如果|但|要求|能否/.test(quote)?'提出条件':/同意|支持|愿意/.test(quote)?'表达支持':'待核实',state:'待确认'})
    }
@@ -182,7 +183,7 @@
   const quote=(Array.isArray(text)?text:text.split(/\r?\n/))[+x.at-1]||'';
   return '<details class="assessment"><summary>'+E('L'+x.at+' · '+x.person+' / '+x.issue+' · '+x.stance)+'</summary><div class="proof">'+E(quote)+'</div>'+
    grid(input('at','原文行号',x.at,'number'),input('person','说话人',x.person),input('issue','议题',x.issue),
-    input('role','可能角色',x.role),input('stance','立场',x.stance),input('authority','实际权限',x.authority),
+    input('ppvc','PPVC 角色',x.ppvc),input('role','可能角色',x.role),input('stance','立场',x.stance),input('authority','实际权限',x.authority),
     input('source','依据类型',x.source,['分析假设','本人明说','他人转述','已核实','未知']),input('state','进展',x.state,['待确认','已确认','已解决','存在分歧']),
     input('interest','业务诉求与顾虑',x.interest,'area'),input('question','需要核实的问题',x.question,'area'))+
    '<button class="flat removeAssessment">移除此判断</button></details>'
@@ -190,51 +191,34 @@
  async function meeting(a,i){
   const r=a.logs[i],old=r.meeting?await request('read',{id:r.meeting}):{};
   if(get(a.id)?.rev!==a.rev)throw Error('记录已更新，请重新打开');
-  const el=form(a.name+' · 本地会议 TXT',info([r.date,r.text].join(' · '))+
+  const el=form(a.name+' · 会议原文与决策链',info([r.date,r.text].join(' · '))+
    (old.missing?'<div class="note">原文缺失，请重新选择附件。</div>':'')+
-   '<div class="sale-choice"><input id="meetingFile" type="file" accept=".txt,text/plain"><select id="encoding"><option>UTF-8</option><option>GB18030</option></select><button id="analyze" class="tint">本机分析</button></div>'+
-   '<p>仅选择获准处理的内容。按关键词提取前 100 条候选，角色、立场和权限请逐项核实。原文和判断只保存在本机私有目录。</p>'+
-   '<textarea class="wrap" id="transcript" rows="7" style="width:100%" placeholder="粘贴转写稿，建议每行写 说话人：原话">'+E(old.text||'')+'</textarea>'+
+   S.meetingFields+'<button id="analyze" class="tint">提取决策链线索</button>'+
+   '<p>原文保存在 Obsidian 的「04-会议记录」。按对话人、议题和立场各取第一条匹配原话，角色和权限需核实。</p>'+
    '<div class="between"><h3 id="findings">议题与角色</h3><button id="addAssessment">＋ 人工判断</button></div><div id="assessments"></div>'+
    grid(input('project','关联商机',r.project,S.projectOpts(a)),input('action','确认新增待办（可选）'),input('day','待办日','','date'))+
    (r.meeting?'<button id="detach" class="danger">解除关联 / 删除副本</button>':''),async v=>{
     const text=$('#transcript',el).value;
     if(!text.trim())throw Error('请先选择 TXT 或粘贴原文');
-    if(text!==analyzed)throw Error('原文已变化，请先重新分析以校对行号');
+    if($('.assessment',el)&&text!==analyzed)throw Error('原文已变化，请先重新分析以校对行号');
     const rows=$$('.assessment',el).map(data);const lineCount=text.split('\n').length;
     if(rows.some(x=>!Number.isInteger(+x.at)||+x.at<1||+x.at>lineCount))throw Error('原文行号超出范围');
-    if(old.text===text&&JSON.stringify(old.analysis)===JSON.stringify(rows)&&!v.action&&v.project===(r.project||'')){close();return}
-    if(!r.meeting){
-     for(let rec of a.logs.filter(l=>l.meeting)){
-      if((await request('read',{id:rec.meeting})).text===text&&!confirm('本企业已有相同转写，仍需为本次沟通另存副本？'))return
-     }
-    }
-    const saved=await request('store',{text,analysis:rows}),item={...r,project:v.project,meeting:saved.id,uid:r.uid||S.uid('ACT')};
+    const item={...r,channel:r.channel||'会议',project:v.project,meeting:r.meeting||'',uid:r.uid||S.uid('ACT')};
     const ch={logs:S.replace(a,'logs',+i,item)};
     if(v.action)ch.tasks=[...A(a.tasks),{title:v.action,date:v.day,done:false,activity:item.uid,project:v.project}];
-    try{await patch(a,ch)}catch(e){await request('remove',{id:saved.id});throw e}
-    await reload();close();toast('会议已关联，未增加沟通次数')
+    await S.persistLog(a,ch,item,ps,attachment,rows,old.rev);
+    close();toast('会议已关联，未增加沟通次数')
    },'保存会议与确认项',960);
-  let analyzed=old.text||'',raw=null;
+  let analyzed=old.text||'';
   const display=(rows)=>{
    $('#findings',el).textContent='议题与角色 · '+rows.length+' 条';
    const parts=analyzed.split('\n');$('#assessments',el).innerHTML=rows.map(x=>assessment(x,parts)).join('')||'<p>可添加人工判断，或按行补齐说话人后再分析。</p>'
   };
   display(old.analysis||[]);
-  function decode(){
-   if(!raw)return;
-   try{$('#transcript',el).value=new TextDecoder($('#encoding',el).value,{fatal:true}).decode(raw);dirty=true}
-   catch{$('#transcript',el).value='';toast('解码失败，请切换编码')}
-  }
-  $('#meetingFile',el).onchange=async e=>{
-   const file=e.target.files[0];if(!file)return;
-   if(!file.name.toLowerCase().endsWith('.txt')||file.size>8*1024*1024)return toast('请选择 8 MB 以内的 TXT');
-   raw=await file.arrayBuffer();decode()
-  };
-  $('#encoding',el).onchange=decode;
+  const ps=S.contacts(a),attachment=S.attach(el,ps,old);
   $('#analyze',el).onclick=()=>{
    if($('.assessment',el)&&!confirm('重新分析会替换当前判断，继续吗？'))return;
-   analyzed=$('#transcript',el).value;display(analyze(analyzed));dirty=true
+   analyzed=$('#transcript',el).value;const names=new Map(attachment.speakers().filter(x=>x.name).map(x=>[x.label,x.name]));display(analyze(analyzed).map(x=>({...x,person:names.get(x.person)||x.person})));dirty=true
   };
   $('#addAssessment',el).onclick=()=>{if($('.assessment',el)&&analyzed!==$('#transcript',el).value)return toast('请先重新分析已修改的原文');analyzed=$('#transcript',el).value;$('#assessments',el).insertAdjacentHTML('afterbegin',assessment({at:1,person:'待核实',issue:'业务需求',stance:'待确认'},analyzed));$('.assessment',el).open=true;dirty=true};
   el.onclick=e=>{if(e.target.classList.contains('removeAssessment')){e.target.closest('.assessment').remove();dirty=true}};
@@ -249,14 +233,14 @@
   const groups=new Map();let missing=0;
   for(let r of logs){
    const m=await request('read',{id:r.meeting});if(m.missing)missing++;
-   for(let x of A(m.analysis)){
+   const raw=(m.text||'').split('\n');for(let x of A(m.analysis)){
     const k=x.issue+' · '+x.person;
     if(!groups.has(k))groups.set(k,[]);
-    groups.get(k).push({...x,date:r.date,r,quote:m.text.split('\n')[x.at-1]})
+    groups.get(k).push({...x,date:r.date,r,quote:raw[x.at-1]})
    }
   }
   form(d.name+' · 跨会议对比',info(logs.length+' 场会议 / 缺少原文 '+missing+' 场。未再提及的条件仍保留，须明确确认已解决。')+
-   ([...groups].map(([k,items])=>'<h3>'+E(k)+'　'+tag(items.at(-1).state,items.at(-1).state!=='已解决')+'</h3>'+items.map((x,n)=>line(E(x.date)+info(x.source+' · L'+x.at),E((n&&items[n-1].stance!==x.stance?items[n-1].stance+' → ':'')+x.stance+' · '+x.role+' · '+x.interest)+info(x.quote)+info(x.question),btn('meeting:'+a.id+':'+a.logs.indexOf(x.r),'核对原文'))).join('')).join('')||'<div class="empty">请在该商机的跟进里添加会议并保存判断。</div>'),null,'',1000)
+   ([...groups].map(([k,items])=>'<h3>'+E(k)+'　'+tag(items.at(-1).state,items.at(-1).state!=='已解决')+'</h3>'+items.map((x,n)=>line(E(x.date)+info(x.source+' · L'+x.at),E((n&&items[n-1].stance!==x.stance?items[n-1].stance+' → ':'')+x.stance+' · '+(x.ppvc||x.role)+' · '+x.interest)+info(x.quote)+info(x.question),btn('meeting:'+a.id+':'+a.logs.indexOf(x.r),'核对原文'))).join('')).join('')||'<div class="empty">请在该商机的跟进里添加会议并保存判断。</div>'),null,'',1000)
  }
  Object.assign(S.actions,{meeting,compare});S.analyze=analyze
 })(Sales);

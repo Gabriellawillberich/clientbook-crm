@@ -55,7 +55,7 @@
     return '"'+s.replaceAll('"','""')+'"';
   }
   const csv = rows => '\ufeff'+rows.map(row => row.map(csvCell).join(',')).join('\r\n');
-  const active = a => String(a.id).startsWith('GA-') && !a.deleted && !a.archived && !/停联|暂停|暂缓|归档|拒联|勿扰|已删除|退订/.test([a.state,a.status,a.stage].join(' '));
+  const active = a => isCo(a) && !a.deleted && !a.archived && !/停联|暂停|暂缓|归档|拒联|勿扰|已删除|退订/.test([a.state,a.status,a.stage].join(' '));
   const mailReason = c => {
     const status=str(c.status);
     if (/退订|拒联|勿扰|停联|离职|无效|退信|归属待核|已回复|待核/.test(status)) return status;
@@ -262,7 +262,7 @@
         }
         case 'csv': {
           const msgs=generate(chosen());
-          const data=[['企业ID','公司','姓名','邮箱','主题','正文'],...msgs.map(({r,title,text})=>[r.a.id,r.a.name,r.c.name,r.email,title,text])];
+          const data=[['企业ID','公司','姓名','邮箱','主题','正文'],...msgs.map(({r,title,text})=>[displayId(r.a.id),r.a.name,r.c.name,r.email,title,text])];
           saveDownload('ClientBook-邮件草稿-'+ui().today()+'.csv',csv(data),'text/csv;charset=utf-8');
           return ui().toast(`已生成 ${msgs.length} 份草稿，没有发送或登记`);
         }
@@ -341,7 +341,7 @@
         if(hits.length>=50)break;
       }
       select.innerHTML=opt('',hits.length?'请选择企业':'未找到匹配企业')+
-        hits.map(a=>opt(a.id,`${a.name} · ${a.id}`,a.id===initial || hits.length===1)).join('');
+        hits.map(a=>opt(a.id,`${a.name} · ${displayId(a.id)}`,a.id===initial || hits.length===1)).join('');
     }
     input.addEventListener('input',fill);fill();
     return ()=>options.get(select.value);
@@ -353,7 +353,7 @@
     const {a,entry={},index=null}=current||{};
     const root=dialog(a?'修改企业动态':'补录企业动态',`
       <form class="gx-form">
-        ${a?`<strong>${esc(a.name)} · ${esc(a.id)}</strong>`:searchSelect()}
+        ${a?`<strong>${esc(a.name)} · ${esc(displayId(a.id))}</strong>`:searchSelect()}
         <label>事件摘要<input name="title" maxlength="500" value="${esc(entry.title)}" placeholder="例如，闵行生产基地新增一条产线" required></label>
         <div class="gx-line">
           <label class="gx-flex">事件日期<input type="date" name="date" value="${esc(entry.date||(!a?ui().today():''))}" required></label>
@@ -393,7 +393,7 @@
   }
   function createTask({a,entry,index}) {
     const root=dialog('加入跟进',`<form class="gx-form">
-      <strong>${esc(a.name)} · ${esc(a.id)}</strong>
+      <strong>${esc(a.name)} · ${esc(displayId(a.id))}</strong>
       <p class="gx-note">${entry.verified?'已核实':'待核实'} · ${esc(entry.title)}</p>
       <label>待办内容<input name="title" required maxlength="400" value="${esc((entry.verified?'跟进':'核实')+' · '+str(entry.title).slice(0,380))}"></label>
       <label>跟进日期<input name="date" type="date" required value="${ui().today()}"></label>
@@ -450,7 +450,7 @@
     finally{polling=false;showProgress();}
   }
   function refresh(accounts, scopeName='所选企业', scheduleMode=false) {
-    const allowed=unique(accounts).filter(a=>String(a.id).startsWith('GA-')&&!a.deleted&&!a.archived&&!/归档|已删除/.test([a.state,a.stage].join(' ')));
+    const allowed=unique(accounts).filter(a=>isCo(a)&&!a.deleted&&!a.archived&&!/归档|已删除/.test([a.state,a.stage].join(' ')));
     if(!allowed.length&&!scheduleMode)return ui().toast('此范围没有可查询的企业');
     const root=dialog(scheduleMode?'定期检查企业动态':'刷新企业动态',`
       <strong>${esc(scopeName)}</strong>
@@ -580,7 +580,7 @@
       const tableRows=visible.slice(state.page*size,(state.page+1)*size).map(({entry,a,kind,stamp},ordinal)=>{
         const u=validUrl(entry.url), i=ordinal+state.page*size;
         return `<tr>
-          <td><button type="button" class="gx-account" data-gx="company:${i}">${esc(a.name)}</button><small>${esc(a.id)}</small></td>
+          <td><button type="button" class="gx-account" data-gx="company:${i}">${esc(a.name)}</button><small>${esc(displayId(a.id))}</small></td>
           <td><span class="gx-pill ${kind==='投融资'?'gx-warning':''}">${esc(kind)}</span></td>
           <td><span class="gx-event-title">${esc(entry.title)}</span>
             <small>${esc(stamp||'日期待补')}${entry.date?'':' · 发布'} · ${entry.verified?'已核实':'待核实'}

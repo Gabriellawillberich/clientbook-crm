@@ -22,13 +22,13 @@ function intake(panel=null,source=null,keep=null){
   let x=all[ix],a=get(x.target),box=id('compare');if(!a||x.action!=='update'){box.innerHTML='';return}
   let conflict=Object.entries(x.row).filter(([k,v])=>k!=='name'&&k!=='notes'&&k!=='id'&&labels[k]&&typeof v==='string'&&v&&a[k]&&v!==a[k]);
   for(const [name,value] of Object.entries(x.row.custom||{}))if(value&&a.custom?.[name]&&value!==a.custom[name])conflict.push(['@'+name,value]);
-  box.innerHTML='<div class="block"><p class="gap">写入 '+E(a.name)+' · '+a.id+'，联系人和跟进记录一并保留。'+(conflict.length?'勾选采用新值，其余保留原值。':'仅补空和追加信息。')+'</p>'+conflict.map(([k,v])=>'<label class="check"><input type="checkbox" data-take="'+E(k)+'" '+(x.overwrite.includes(k)?'checked':'')+'><strong>'+E(labels[k])+'</strong> '+E(val(a,k))+' → '+E(v)+'</label>').join('')+'</div>'
+  box.innerHTML='<div class="block"><p class="gap">写入 '+E(a.name)+' · '+E(displayId(a.id))+'，联系人和跟进记录一并保留。'+(conflict.length?'勾选采用新值，其余保留原值。':'仅补空和追加信息。')+'</p>'+conflict.map(([k,v])=>'<label class="check"><input type="checkbox" data-take="'+E(k)+'" '+(x.overwrite.includes(k)?'checked':'')+'><strong>'+E(labels[k])+'</strong> '+E(val(a,k))+' → '+E(v)+'</label>').join('')+'</div>'
  }
  function candidates(){
   let x=all[ix],hits=x.matches;
   id('hits').innerHTML=(hits.length?'':'<p class="muted">没有找到相近企业，可修改关键词后重查。</p>')+hits.map(m=>{
    let a=get(m.id);if(!a)return '';
-   return '<button class="candidate '+(x.target===a.id?'active':'')+'" data-match="'+a.id+'"><strong>'+E(a.name)+'</strong><small>'+a.id+' · '+E(a.city||a.address||'地点待补')+' · '+E(str(m.reasons))+'</small><small>'+E(val(a,'panels'))+'</small></button>'
+   return '<button class="candidate '+(x.target===a.id?'active':'')+'" data-match="'+a.id+'"><strong>'+E(a.name)+'</strong><small>'+E(displayId(a.id))+' · '+E(a.city||a.address||'地点待补')+' · '+E(str(m.reasons))+'</small><small>'+E(val(a,'panels'))+'</small></button>'
   }).join('');
   id('target').textContent=x.target?'目标档案　'+get(x.target)?.name+' · '+x.target:'选择要补充或关联的档案';
   id('decision').value=x.action;compare();summary()
@@ -43,7 +43,7 @@ function intake(panel=null,source=null,keep=null){
   }
   let visible=uniq([...keys.filter(allowed),...Object.keys(r).filter(k=>labels[k]&&!['notes','id','created'].includes(k))]);
   id('preview').innerHTML=(x.duplicate?'<p class="note gap">本批存在同名记录，已暂存候选，请核对重复行。</p>':'')+
-  (r.id?'<div class="muted gap">输入编号 '+E(r.id)+'</div>':'')+
+  (r.id?'<div class="muted gap">输入编号 '+E(displayId(r.id))+'</div>':'')+
   '<div class="intakeGrid"><div><div id="rowForm" class="grid two">'+fields(visible,r)+customFields(r)+'<label class="field full">笔记与原文<textarea rows="3" data-f="notes">'+E(r.notes)+'</textarea></label></div><div style="margin-top:14px">'+listEditor('contacts',r.contacts)+'</div></div><div><div class="block blue"><h3>库内相似企业</h3><div class="line"><input class="short" style="flex:1" id="searchName" value="'+E(r.name)+'" placeholder="公司、品牌或 ID"><button class="tint" id="lookupName">查找</button></div><div id="hits"></div></div><div class="block"><strong>处理方式</strong><select id="decision" class="gap">'+Object.entries(acts).filter(([k])=>merging?k==='update':!source||!['skip','hold'].includes(k)).map(([k,t])=>Opt(k,t,k===x.action)).join('')+'</select><small id="target"></small></div><div id="compare"></div></div></div>';
   candidates();
   id('decision').onchange=e=>{collect();x.action=e.target.value;candidates()};
@@ -104,7 +104,7 @@ function intake(panel=null,source=null,keep=null){
   }
   let unresolved=items.filter(x=>x.action==='update'&&!x.target);
   if(unresolved.length)return toast('请先选择候选主体');
-  if(merging&&!confirm('将 '+source.id+' 的记录合入 '+items[0].target+' 并转移原面板关系，继续吗？'))return;
+  if(merging&&!confirm('将 '+displayId(source.id)+' 的记录合入 '+displayId(items[0].target)+' 并转移原面板关系，继续吗？'))return;
   let r=await api('/api/intake',{items,panels,mode,newPanels:split(id('newGroups').value),panelRevs:Object.fromEntries(original),originId:source?.id,originRev:source?.rev});
   close();sel.clear();await reload();toast('已保存 '+r.count+' 家企业'+(r.held?'，暂存 '+r.held+' 条':''));
   if(r.count===1&&!panel&&!source&&r.ids[0])openCard(r.ids[0])
