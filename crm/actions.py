@@ -45,7 +45,7 @@ def commit(s,d):
    return ops[uid]['changes']
   origin=d.get('originId')
   if origin:
-   if len(d['items'])!=1 or not d.get('originRev') or not origin.startswith(('GA-','IN-')):raise ValueError('请单独处理一份档案')
+   if len(d['items'])!=1 or not d.get('originRev') or not (is_account(origin) or origin.startswith('IN-')):raise ValueError('请单独处理一份档案')
    old(origin,d['originRev'])
   for entry in d['items']:
    act=entry['action'];t=entry.get('target')
@@ -53,7 +53,7 @@ def commit(s,d):
    if act not in ('hold','link','update','new'):raise ValueError('请确认每条记录的处理方式')
    raw=entry['row'];r={**raw}
    if origin:
-    if origin.startswith('GA-') and act!='update':raise ValueError('请选择合并目标')
+    if is_account(origin) and act!='update':raise ValueError('请选择合并目标')
     r={**s.data[origin],**raw}
    if not r.get('name'):
     if act=='hold':r['name']='未提供企业名'
@@ -70,11 +70,11 @@ def commit(s,d):
    if not origin:
     for log in r.get('logs',[]):log.setdefault('kind','待归类')
    if act in ('update','link'):
-    if not t or not t.startswith('GA-') or not entry.get('rev') or t==origin:raise ValueError('请选择其他有效抬头')
+    if not t or not is_account(t) or not entry.get('rev') or t==origin:raise ValueError('请选择其他有效抬头')
     ch=old(t,entry['rev'])
    if act=='update':
     uid=t;ch.update(combine(cur(t),r,entry.get('overwrite',[])))
-    if origin and origin.startswith('GA-'):
+    if origin and is_account(origin):
      ch['oldIds']=strings(cur(t).get('oldIds',[])+[origin]+s.data[origin].get('oldIds',[]))
      for pid,p in list(s.data.items()):
       if p['trash']:continue
@@ -85,7 +85,7 @@ def commit(s,d):
         vals=dict(p[k]);v=vals.pop(origin,'')
         if v:vals.setdefault(t,v)
         pc[k]=vals
-      if pid.startswith('GA-') and (origin in p.get('related',[]) or pid==t):
+      if is_account(pid) and (origin in p.get('related',[]) or pid==t):
        old(pid)['related']=strings([t if i==origin else i for i in cur(pid).get('related',[]) if i!=pid and not (pid==t and i==origin)])
    else:
     if act=='hold' and origin:raise ValueError('记录已暂存')

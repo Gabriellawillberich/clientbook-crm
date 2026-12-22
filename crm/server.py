@@ -2,7 +2,8 @@
 from vault import *
 from actions import preview,commit
 from feed import Feed
-from sales import agent, private_meeting
+from sales import agent
+from meetings import meeting
 from schema import read_schema, save_schema, validate_custom
 import base64, fcntl, traceback, mimetypes
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -35,10 +36,10 @@ class Handler(BaseHTTPRequestHandler):
    d={}
    if post:
     size=int(self.headers.get('Content-Length','0'))
-    if not 0<size<48*1024*1024:raise ValueError('请按较小批次导入')
+    if size<=0 or (path!='/api/meeting' and size>=48*1024*1024):raise ValueError('请按较小批次导入')
     d=json.loads(self.rfile.read(size))
    s=self.server.store;feed=self.server.feed
-   if not post and path=='/api/health':result=dict(app='ClientBook',ready=True,release='2.0.0',version=s.version)
+   if not post and path=='/api/health':result=dict(app='ClientBook',ready=True,release='3.0.0',version=s.version)
    elif not post and path=='/api/state':
     result=s.delta(int(q.get('v',['0'])[0]),q.get('epoch',[''])[0])
     try:result['schemaRev']=read_schema()['rev']
@@ -51,7 +52,7 @@ class Handler(BaseHTTPRequestHandler):
    elif path=='/api/schedule':result=feed.schedule(d if post else None)
    elif not post:return self.sendit(404,{'error':'页面不存在'})
    elif path=='/api/agent':result=agent(s,d)
-   elif path=='/api/meeting':result=private_meeting(s,d)
+   elif path=='/api/meeting':result=meeting(s,d)
    elif path=='/api/job/stop':
     if d['id'] in feed.jobs:feed.jobs[d['id']]['stop']=True
     result={}

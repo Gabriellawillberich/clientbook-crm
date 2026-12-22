@@ -67,7 +67,7 @@ class Feed:
    if j['stop']:break
    try:
     a=self.s.get(uid);name=(a.get('legal') or a['name']).strip()
-    if not uid.startswith('GA-') or a['trash'] or '归档' in a.get('state','') or not re.fullmatch(r'[\u4e00-\u9fffA-Za-z0-9 ·&.（）()\-]{3,85}',name) or re.search(r'\d{7}|先生|女士|老师|未提供|联系人',name) or (not a.get('legal') and len(name)<4):
+    if not is_account(uid) or a['trash'] or '归档' in a.get('state','') or not re.fullmatch(r'[\u4e00-\u9fffA-Za-z0-9 ·&.（）()\-]{3,85}',name) or re.search(r'\d{7}|先生|女士|老师|未提供|联系人',name) or (not a.get('legal') and len(name)<4):
      j['skipped']+=1;continue
     incoming=fetch(name);failures=0
     with self.s.lock:

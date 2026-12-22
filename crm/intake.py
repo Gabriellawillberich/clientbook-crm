@@ -183,7 +183,7 @@ def _events(vals):
 def _from_fields(fields, unparsed=()):
     d = {k: _s(v) for k,v in fields.items() if _s(v)}
     out = {k:d[k] for k in ("name","legal","industry","city","address","headcount","im","hr","rival","priority","stage","panel_hint","brand","website","hq","registered","factory","ats","pay","renew","oa","scope","asof","rivalStatus") if d.get(k)}
-    if _ID.fullmatch(d.get("id","")):
+    if _ID.fullmatch(d.get("id","")) or re.fullmatch("[0-9]{6,12}",d.get("id","")):
         out["id"] = d["id"].upper()
     if d.get("aliases"):
         out["aliases"] = _list(d["aliases"])
@@ -277,6 +277,7 @@ class Matcher:
             forms, legal, city, addr, domain = _identity(row)
             self.profiles.append((uid, forms, legal, city, addr, domain))
             self.byid[uid.upper()].add(idx)
+            if uid.startswith("GA-"):self.byid[uid[3:]].add(idx)
             for prev in row.get("oldIds",[]):
                 self.byid[prev.upper()].add(idx)
             if domain:

@@ -27,8 +27,9 @@ TABLES={
  'systems':('type vendor product scope status date expiry notes','类型 厂商 产品 范围 状态 核实日期 到期日 备注'),
  'news':('date type title url verified read published origin','日期 类别 标题 链接 已核实 已读 发布日期 来源')}
 BODY.update(deals='商机',agreements='签约合同',jobs='任职经历',ties='人脉关系',signals='增购信号',receipts='登记历史')
-LOG_KEYS='uid kind channel participants people project response outcome summary required target external status version sentVersion sentBatch externalId confirmed error meeting sourceKey createdAt updatedAt due next identity batch'.split()
-TASK_KEYS='uid activity sourceKey project'.split()
+def is_account(uid):return bool(re.fullmatch(r'GA-[A-Za-z0-9]{1,35}|[0-9]{6,12}',uid or ''))
+LOG_KEYS='category sourcePerson sourceLabel question reply strength improve uid kind channel participants people project response outcome summary required target external status version sentVersion sentBatch externalId confirmed error meeting sourceKey createdAt updatedAt due next identity batch'.split()
+TASK_KEYS='time uid activity sourceKey project'.split()
 ALLOWED=set(KEY)|set(BODY)|{'custom'}
 BOARDKEY={'id':'id','name':'名称','mode':'类型','sections':'分区','pinned':'置顶','archived':'归档','expiry':'到期日','rule':'筛选条件','exclude':'排除ID'}
 class Conflict(ValueError): pass
@@ -89,6 +90,8 @@ def rows(body,n):
   if len(parts)>n:raise ValueError('表格列数有误，请检查竖线')
   if any(parts):out.append(parts+['']*(n-len(parts)))
  return out
+def meeting_link(r):
+ return ' [['+r['meeting']+'|会议原文]]' if re.fullmatch('MT-[0-9a-f]{16}',r.get('meeting','')) else ''
 def mark(r,keys):
  # Keep the visible Markdown list editable. Technical attributes follow the text.
  attrs={k:r[k] for k in keys if r.get(k)}
@@ -96,7 +99,7 @@ def mark(r,keys):
 def render_body(k,v):
  if k=='notes':return v
  if k=='tasks':return '\n'.join(('- ['+('x' if r.get('done') else ' ')+'] '+(r.get('date') or '')+' '+enc(r.get('title'))).replace(']  ','] ')+mark(r,TASK_KEYS) for r in v)
- if k=='logs':return '\n'.join('- '+(r.get('date') or '')+' '+enc(r.get('text'))+mark(r,LOG_KEYS) for r in v)
+ if k=='logs':return '\n'.join('- '+(r.get('date') or '')+' '+enc(r.get('text'))+meeting_link(r)+mark(r,LOG_KEYS) for r in v)
  keys,cols=TABLES[k];return table(cols,[[r.get(f,'') for f in keys.split()] for r in v]).rstrip()
 def read_body(k,s):
  if k=='notes':return s.strip('\n')
@@ -120,6 +123,7 @@ def read_body(k,s):
    if not isinstance(extra,dict):raise ValueError('请检查记录属性')
    for key in LOG_KEYS if k=='logs' else TASK_KEYS:
     if key in extra:obj[key]=valstr(extra[key])
+  if k=='logs' and meeting_link(obj):obj[dest]=obj[dest].removesuffix(meeting_link(obj))
   if k=='tasks':obj['done']=m[1] in ('x','X')
   if obj[dest] or obj['date']:out.append(obj)
  return out
@@ -150,7 +154,7 @@ def sections(body):
 def parse(txt):
  head,body=parts(txt);o=front(head)
  uid=valstr(o.get('id'))
- if not re.fullmatch(r'(?:GA|IN|PN)-[A-Za-z0-9]{1,35}',uid):raise ValueError('编号无效或缺失')
+ if not re.fullmatch(r'[0-9]{6,12}|(?:GA|IN|PN)-[A-Za-z0-9]{1,35}',uid):raise ValueError('编号无效或缺失')
  if uid.startswith('PN-'):
   obj={k:o[v] for k,v in BOARDKEY.items() if v in o}
   obj['name']=valstr(obj.get('name'))
@@ -161,7 +165,7 @@ def parse(txt):
   obj['ids']=[];obj['places']={};obj['memos']={}
   block=body.partition('## 成员\n')[2]
   for i,g,n in rows(block,3):
-   if not i.startswith('GA-'):raise ValueError('面板成员 ID 有误')
+   if not is_account(i):raise ValueError('面板成员 ID 有误')
    obj['ids'].append(i)
    if g:obj['places'][i]=g
    if n:obj['memos'][i]=n
@@ -238,7 +242,7 @@ def snapshot():
  import zipfile
  tmp=target.with_suffix('.tmp')
  with zipfile.ZipFile(tmp,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=3) as z:
-  for folder in AREAS+[META]:
+  for folder in AREAS+[META,'04-会议记录']:
    for f in (VAULT/folder).glob('*.md'):
     if f.is_file() and not f.is_symlink():z.write(safe(f),str(f.relative_to(VAULT)))
  os.replace(tmp,target)
@@ -251,13 +255,13 @@ class Store:
   self.matcher=None;self.epoch=uuid.uuid4().hex[:10]
   self.changes=[];self.broken=set()
   self.scan()
-  self.last=max([int(self.serial.read_text()) if self.serial.exists() else 0]+[int(i[3:]) for i in self.data if re.fullmatch(r'GA-\d+',i)])
+  self.last=max([int(self.serial.read_text()) if self.serial.exists() else 0]+[int(i.split('-')[-1]) for i in self.data if re.fullmatch(r'(?:GA-)?\d+',i)])
   if not self.serial.exists() or self.last>int(self.serial.read_text()):atomic(self.serial,str(self.last).encode())
   self.hist=sorted(ARCHIVE.glob('*.json.gz'))
  def uid(self):
   self.last+=1
-  while ('GA-%06d'%self.last) in self.data or ('GA-%06d'%self.last) in self.bad:self.last+=1
-  atomic(self.serial,str(self.last).encode());return 'GA-%06d'%self.last
+  while any(i in self.data or i in self.bad for i in ('GA-%06d'%self.last,'%06d'%self.last)):self.last+=1
+  atomic(self.serial,str(self.last).encode());return '%06d'%self.last
  def bump(self,ids):
   self.version+=1;self.matcher=None
   self.changes.append((self.version,tuple(ids)));self.changes=self.changes[-250:]
@@ -388,19 +392,19 @@ class Store:
      current=self.get(uid,item['rev']);src=safe(VAULT/current['path']);prev=src.read_bytes()
      if rev(prev)!=item['rev']:raise Conflict('Obsidian 中的记录已变更，请先刷新核对')
      o=dict(current)
-    if not re.fullmatch(r'(GA|IN|PN)-[A-Za-z0-9]+',uid):raise ValueError('编号不正确')
+    if not re.fullmatch(r'[0-9]{6,12}|(GA|IN|PN)-[A-Za-z0-9]+',uid):raise ValueError('编号不正确')
     allow=set(BOARDKEY)|{'ids','memos','places'} if ispanel else ALLOWED
     ch={k:v for k,v in fields.items() if k in allow and k!='id'}
     if not ispanel and 'name' in ch and o.get('name') and o['name']!=ch['name']:
      ch['aliases']=strings(list(ch.get('aliases',o.get('aliases',[])))+[o['name']])
-    if uid.startswith('GA-'):
+    if is_account(uid):
      from sales import prepare
      prepare(o,ch)
     o.update(ch)
     if ispanel:
      if not valstr(o.get('name')):raise ValueError('面板名称不能为空')
      o['ids']=strings(o.get('ids',[]))
-     if any(not re.fullmatch(r'GA-[A-Za-z0-9]+',s) for s in o['ids']):raise ValueError('成员编号错误')
+     if any(not is_account(s) for s in o['ids']):raise ValueError('成员编号错误')
     if src and current.get('rawInbox'):new=emit(o).encode()
     elif src and not ch:new=prev
     else:new=emit(o,prev.decode('utf-8-sig').replace('\r\n','\n'),ch if src else None).encode()
@@ -413,7 +417,7 @@ class Store:
  def match(self,rows):
   from intake import Matcher
   with self.lock:
-   if not self.matcher:self.matcher=Matcher([o for uid,o in self.data.items() if uid.startswith('GA-') and not o['trash']])
+   if not self.matcher:self.matcher=Matcher([o for uid,o in self.data.items() if is_account(uid) and not o['trash']])
    m=self.matcher
   return [{'row':r,'matches':m.match(r,limit=5)} for r in rows]
 

@@ -4,7 +4,7 @@ import json
 import re
 import uuid
 from copy import deepcopy
-from vault import STATE, atomic, Conflict, dump, iso, valstr
+from vault import is_account, STATE, atomic, Conflict, dump, iso, valstr
 
 def new_id(prefix):
     return prefix+'-'+uuid.uuid4().hex[:16]
@@ -53,7 +53,7 @@ def prepare(old,ch):
                 r.setdefault('version','1')
                 if not r.get('kind'):
                     r['kind']='批量触达' if r['text'].startswith('[邮件已联系]') else '待归类' if old.get('logs') else '对客沟通'
-                r.setdefault('required','未判断' if r['kind']=='待归类' else '需登记' if r['kind']=='对客沟通' else '无需登记')
+                r.setdefault('required','未判断' if r['kind']=='待归类' else '无需登记')
                 r.setdefault('createdAt',now())
                 if r!=prev:r['updatedAt']=now()
             if key=='deals' and (prev or {}).get('stage')!=r.get('stage'):
@@ -92,7 +92,7 @@ def agent(store,d):
         if not isinstance(target,str) or not target.strip():raise ValueError('请选择目标系统')
         hits={}
         for a in store.data.values():
-            if a.get('trash') or not a['id'].startswith('GA-'):continue
+            if a.get('trash') or not is_account(a['id']):continue
             for r in a.get('logs',[]):
                 if r.get('uid'):hits.setdefault(r['uid'],[]).append(a)
         edits={};sent=[];ignored=0;seen=set()
@@ -167,7 +167,7 @@ def draft(store,d):
             for row in a.get(key,[]):
                 if row.get('sourceKey')==source:raise Conflict('来源记录已处理，未重复写入。原记录：'+a['id']+' '+(row.get('title') or row.get('text',''))[:140])
     a=store.get(d.get('accountId'),d.get('rev'))
-    if a.get('trash') or not a['id'].startswith('GA-') or not d.get('rev'):raise Conflict('请确认关联企业')
+    if a.get('trash') or not is_account(a['id']) or not d.get('rev'):raise Conflict('请确认关联企业')
     if entry.get('accountId') and entry['accountId'] not in [a['id']]+a.get('oldIds',[]):raise Conflict('草稿企业与所选企业不符')
     project=entry.get('opportunityId') or ''
     related=entry.get('relatedActivityId') or ''
@@ -205,6 +205,6 @@ def private_meeting(store,d):
             return dict(removed=True)
         if d.get('op')!='store' or path.exists():raise ValueError('请保存为新版本')
         text=d.get('text','')
-        if not isinstance(text,str) or not text.strip() or len(text)>2000000:raise ValueError('请选择 200 万字以内的 TXT')
+        if not isinstance(text,str) or not text.strip():raise ValueError('请选择非空 TXT')
         atomic(path,dump(dict(id=uid,text=text,analysis=d.get('analysis',[]),date=now())).encode())
         return dict(id=uid)
