@@ -14,14 +14,15 @@ function intake(panel=null,source=null,keep=null){
  }
  function collect(){
   let x=all[ix],form=id('rowForm');if(!form||!x)return;
-  let data=vals(form);Object.assign(x.row,data);
+  let data=vals(form);data.custom=readCustom(form,x.row);Object.assign(x.row,data);
   x.row.contacts=records(el,'contacts');
   x.overwrite=$$('[data-take]:checked',el).map(e=>e.dataset.take)
  }
  function compare(){
   let x=all[ix],a=get(x.target),box=id('compare');if(!a||x.action!=='update'){box.innerHTML='';return}
   let conflict=Object.entries(x.row).filter(([k,v])=>k!=='name'&&k!=='notes'&&k!=='id'&&labels[k]&&typeof v==='string'&&v&&a[k]&&v!==a[k]);
-  box.innerHTML='<div class="block"><p class="gap">写入 '+E(a.name)+' · '+a.id+'，联系人和跟进记录一并保留。'+(conflict.length?'勾选采用新值，其余保留原值。':'仅补空和追加信息。')+'</p>'+conflict.map(([k,v])=>'<label class="check"><input type="checkbox" data-take="'+E(k)+'" '+(x.overwrite.includes(k)?'checked':'')+'><strong>'+E(labels[k])+'</strong> '+E(a[k])+' → '+E(v)+'</label>').join('')+'</div>'
+  for(const [name,value] of Object.entries(x.row.custom||{}))if(value&&a.custom?.[name]&&value!==a.custom[name])conflict.push(['@'+name,value]);
+  box.innerHTML='<div class="block"><p class="gap">写入 '+E(a.name)+' · '+a.id+'，联系人和跟进记录一并保留。'+(conflict.length?'勾选采用新值，其余保留原值。':'仅补空和追加信息。')+'</p>'+conflict.map(([k,v])=>'<label class="check"><input type="checkbox" data-take="'+E(k)+'" '+(x.overwrite.includes(k)?'checked':'')+'><strong>'+E(labels[k])+'</strong> '+E(val(a,k))+' → '+E(v)+'</label>').join('')+'</div>'
  }
  function candidates(){
   let x=all[ix],hits=x.matches;
@@ -40,10 +41,10 @@ function intake(panel=null,source=null,keep=null){
    id('backRec').onclick=()=>jump(ix-1);id('fwdRec').onclick=()=>jump(ix+1);id('jump').onchange=e=>jump(+e.target.value);
    id('strong').onclick=()=>{collect();for(let x of all){let m=x.matches.find(m=>m.exact);if(m){x.action='update';x.target=m.id;x.rev=get(m.id).rev}}draw()}
   }
-  let visible=uniq([...keys,...Object.keys(r).filter(k=>labels[k]&&!['notes','id','created'].includes(k))]);
+  let visible=uniq([...keys.filter(allowed),...Object.keys(r).filter(k=>labels[k]&&!['notes','id','created'].includes(k))]);
   id('preview').innerHTML=(x.duplicate?'<p class="note gap">本批存在同名记录，已暂存候选，请核对重复行。</p>':'')+
   (r.id?'<div class="muted gap">输入编号 '+E(r.id)+'</div>':'')+
-  '<div class="intakeGrid"><div><div id="rowForm" class="grid two">'+fields(visible,r)+'<label class="field full">笔记与原文<textarea rows="3" data-f="notes">'+E(r.notes)+'</textarea></label></div><div style="margin-top:14px">'+listEditor('contacts',r.contacts)+'</div></div><div><div class="block blue"><h3>库内相似企业</h3><div class="line"><input class="short" style="flex:1" id="searchName" value="'+E(r.name)+'" placeholder="公司、品牌或 ID"><button class="tint" id="lookupName">查找</button></div><div id="hits"></div></div><div class="block"><strong>处理方式</strong><select id="decision" class="gap">'+Object.entries(acts).filter(([k])=>merging?k==='update':!source||!['skip','hold'].includes(k)).map(([k,t])=>Opt(k,t,k===x.action)).join('')+'</select><small id="target"></small></div><div id="compare"></div></div></div>';
+  '<div class="intakeGrid"><div><div id="rowForm" class="grid two">'+fields(visible,r)+customFields(r)+'<label class="field full">笔记与原文<textarea rows="3" data-f="notes">'+E(r.notes)+'</textarea></label></div><div style="margin-top:14px">'+listEditor('contacts',r.contacts)+'</div></div><div><div class="block blue"><h3>库内相似企业</h3><div class="line"><input class="short" style="flex:1" id="searchName" value="'+E(r.name)+'" placeholder="公司、品牌或 ID"><button class="tint" id="lookupName">查找</button></div><div id="hits"></div></div><div class="block"><strong>处理方式</strong><select id="decision" class="gap">'+Object.entries(acts).filter(([k])=>merging?k==='update':!source||!['skip','hold'].includes(k)).map(([k,t])=>Opt(k,t,k===x.action)).join('')+'</select><small id="target"></small></div><div id="compare"></div></div></div>';
   candidates();
   id('decision').onchange=e=>{collect();x.action=e.target.value;candidates()};
   id('hits').onclick=e=>{let t=e.target.closest('[data-match]');if(!t)return;collect();x.target=t.dataset.match;x.rev=get(x.target).rev;x.overwrite=[];if(x.action!=='link')x.action='update';candidates()};
@@ -92,6 +93,8 @@ function intake(panel=null,source=null,keep=null){
   collect();let panels=$$('[data-join]:checked',el).map(x=>x.dataset.join),mode=id('mode').value;
   let items=all.map(({row,action,target,rev,overwrite})=>({row,action,target,rev,overwrite}));
   for(let [i,x] of items.entries()){
+   const invalid=schema.fields.find(f=>f.enabled&&x.action!=='skip'&&!validValue(f,x.row.custom?.[f.key]));
+   if(invalid){ix=i;draw();return toast('请检查第 '+(i+1)+' 条的「'+invalid.label+'」')}
    if(['link','update'].includes(x.action)&&!x.target||['link','new'].includes(x.action)&&!x.row.name){ix=i;draw();return toast('请补充企业名或选择目标档案')}
   }
   if(mode==='replace'){

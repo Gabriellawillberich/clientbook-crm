@@ -1,0 +1,37 @@
+.brand small{font-size:12px;padding:2px 6px;background:var(--soft);color:var(--accent);border-radius:6px}
+.sale-tools,.sale-line,.sale-actions,.sale-choice{display:flex;gap:9px;flex-wrap:wrap;align-items:center}
+.sale-tools{padding:5px 0;width:100%;align-items:end}
+.sale-tools label{min-width:120px;flex:1;max-width:240px}
+.sale-tools .field input,.sale-tools .field select{padding:7px 10px}
+.sales{padding:1px 8px 20px 0;line-height:1.65;overflow-wrap:anywhere}
+.sales h3{margin:13px 0 8px;font-size:1rem}
+.sales p{margin:5px 0;color:var(--muted)}
+.sales .record{margin-top:8px}
+.sale-line{padding:13px 10px;border-bottom:1px solid var(--line);align-items:flex-start;gap:16px}
+.sale-line:hover{background:color-mix(in srgb,var(--bg) 65%,white)}
+.sale-line>div:first-child{flex:0 0 23%;min-width:140px}
+.sale-line>div:nth-child(2){flex:1;min-width:200px;white-space:pre-line}
+.sale-line small,.sales small{display:block;color:var(--muted);font-size:.81rem}
+.sale-actions{margin-left:auto;gap:5px;align-self:center}
+.sales .link,.sale-line button,.sale-actions button{padding:6px 9px;height:auto;text-align:left}
+.sale-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(134px,1fr));gap:12px;margin:8px 0 17px}
+.sale-kpis>*{background:var(--bg);padding:13px 16px;border-radius:13px;text-align:left;white-space:normal}
+.sale-kpis strong{color:var(--accent);display:block;font-size:1.5rem}
+.sales details{margin:9px 0;padding:8px 12px;border-radius:10px;background:var(--bg)}
+.sales summary{cursor:pointer;font-weight:600}
+.sales .field{min-width:0}
+.sales textarea{line-height:1.65}
+.sales .sale-choice{padding:10px 0}
+.sales .proof{padding:10px;border-left:3px solid var(--blue);background:var(--bg);margin:9px 0;white-space:pre-wrap;max-height:240px;overflow:auto}
+.sales .empty{padding:40px 15px}
+.sales .tagged{background:#e4f6ee;color:#126745;padding:3px 9px;border-radius:8px}
+.sales .risk{background:#fff1d6;color:#875319;padding:3px 9px;border-radius:8px}
+.sales .picklist{max-height:260px;overflow:auto}
+#stage .sale-line input[type=checkbox]{width:16px;height:16px}
+.sale-tools .switch{flex-wrap:wrap}
+#stage .sales .sale-actions{max-width:36%}
+#content .sales .grid{margin-bottom:12px}
+#content .sales h3:first-child{margin-top:0}
+#bar .sale-tools button{flex:none}
+.sheet.report-sheet .report-body{font:12pt/1.6 "PingFang SC",sans-serif;white-space:pre-wrap;word-break:break-all;overflow:hidden}
+@media(max-width:760px){.sale-line>div:first-child{flex-basis:100%}#stage .sales .sale-actions{max-width:100%}.sale-line{gap:5px}.sale-tools label{min-width:115px}}

@@ -2,6 +2,8 @@
 from vault import *
 from actions import preview,commit
 from feed import Feed
+from sales import agent, private_meeting
+from schema import read_schema, save_schema, validate_custom
 import base64, fcntl, traceback, mimetypes
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit,parse_qs
@@ -27,7 +29,7 @@ class Handler(BaseHTTPRequestHandler):
    return self.sendit(403,{'error':'请从本机看板访问'})
   try:
    u=urlsplit(self.path);path=u.path;q=parse_qs(u.query)
-   if not post and path in ('/','/index.html','/app.js','/style.css','/extras.js','/extras.css','/editor.js','/print.js','/intake.js'):
+   if not post and path in ('/','/index.html','/app.js','/style.css','/extras.js','/extras.css','/editor.js','/print.js','/intake.js','/settings.js','/grid.js','/workspace.css','/sales.js','/reports.js','/relations.js','/sales.css','/handoff.js'):
     f=STATIC/(path[1:] or 'index.html')
     if f.is_file():return self.sendit(200,f.read_bytes(),mimetypes.guess_type(f.name)[0]+'; charset=utf-8')
    d={}
@@ -36,13 +38,20 @@ class Handler(BaseHTTPRequestHandler):
     if not 0<size<48*1024*1024:raise ValueError('请按较小批次导入')
     d=json.loads(self.rfile.read(size))
    s=self.server.store;feed=self.server.feed
-   if not post and path=='/api/health':result=dict(app='ClientBook',ready=True,version=s.version)
-   elif not post and path=='/api/state':result=s.delta(int(q.get('v',['0'])[0]),q.get('epoch',[''])[0])
+   if not post and path=='/api/health':result=dict(app='ClientBook',ready=True,release='2.0.0',version=s.version)
+   elif not post and path=='/api/state':
+    result=s.delta(int(q.get('v',['0'])[0]),q.get('epoch',[''])[0])
+    try:result['schemaRev']=read_schema()['rev']
+    except (ValueError,KeyError,TypeError,OSError):result['schemaError']=True
+   elif path=='/api/fields':
+    result=save_schema(s,d) if post else read_schema()
    elif not post and path=='/api/job':
     result=feed.jobs.get(q['id'][0])
     if not result:raise ValueError('服务已重启，查询已结束')
    elif path=='/api/schedule':result=feed.schedule(d if post else None)
    elif not post:return self.sendit(404,{'error':'页面不存在'})
+   elif path=='/api/agent':result=agent(s,d)
+   elif path=='/api/meeting':result=private_meeting(s,d)
    elif path=='/api/job/stop':
     if d['id'] in feed.jobs:feed.jobs[d['id']]['stop']=True
     result={}
@@ -58,7 +67,12 @@ class Handler(BaseHTTPRequestHandler):
     result={'records':s.change([dict(id=p['id'],changes=p,new=True)])}
    elif path=='/api/mass':
     if any(i.get('new') for i in d['items']):raise ValueError('请从新增入口创建记录')
-    result={'records':s.change(d['items'])}
+    with s.lock:
+     custom=[i for i in d['items'] if 'custom' in i.get('changes',{})]
+     if custom:
+      schema=read_schema()['schema']
+      for i in custom:validate_custom(i['changes'],schema,s.get(i['id'],i.get('rev')))
+     result={'records':s.change(d['items'])}
    else:return self.sendit(404,{'error':'操作不存在'})
    self.sendit(200,result)
   except (BrokenPipeError,ConnectionResetError):return

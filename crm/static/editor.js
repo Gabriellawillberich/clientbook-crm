@@ -9,11 +9,11 @@ const model={
  news:['业务动态',{date:'日期',type:'事件类型',title:'事件摘要',url:'原文链接',origin:'公开来源',published:'发布日期',verified:'已核实',read:'已读'}]
 };
 function record(k,r={}){
- return '<div class="record"><div class="grid">'+Object.entries(model[k][1]).map(([key,title])=>{
+ return '<div class="record" data-origin="'+E(JSON.stringify(r))+'"><div class="grid">'+Object.entries(model[k][1]).map(([key,title])=>{
  if(['done','verified','read'].includes(key))return checkbox(key,title,r[key]);
  if(key==='text'||key==='notes')return '<label class="field full">'+title+'<textarea rows="2" data-f="'+key+'">'+E(r[key])+'</textarea></label>';
  return field(key,r[key],title,null,key==='date'?'YYYY-MM-DD':'').replace('<input ',(key==='date'&&k!=='logs'||key==='published'?'<input type="date" ':'<input ')).replace('data-f="status"','data-f="status" list="crmstatus"')
- }).join('')+'</div><div class="line"><button class="link drop push">移除此条</button></div></div>'
+ }).join('')+(k==='logs'?Sales.inline(r):'')+'</div><div class="line"><button class="link drop push">移除此条</button></div></div>'
 }
 function setupRecords(el){
  el.addEventListener('click',e=>{
@@ -22,21 +22,23 @@ function setupRecords(el){
  if(e.target.classList.contains('drop')){e.target.closest('.record').remove();dirty=true}
  })
 }
-function records(el,k){return $$('[data-list="'+k+'"] .record',el).map(vals).filter(r=>Object.entries(r).some(([key,v])=>!['done','date','status','source','verified','read'].includes(key)&&v))}
+function records(el,k){return $$('[data-list="'+k+'"] .record',el).map(x=>({...JSON.parse(x.dataset.origin||'{}'),...vals(x)})).filter(r=>Object.entries(r).some(([key,v])=>!['done','date','status','source','verified','read'].includes(key)&&v))}
 function listEditor(k,arr){return '<div class="between gap"><h3>'+model[k][0]+' · '+A(arr).length+'</h3><button class="tint" data-add="'+k+'">＋ 新增</button></div><div data-list="'+k+'">'+A(arr).map(r=>record(k,r)).join('')+'</div>'}
 function openCard(id,start='资料'){
  const a=get(id);if(!a)return toast('请先选择一条记录');
  if(a.trash)return trashIt([a],false);
  if(!isCo(a))return intake(null,a);
  const keys=['name','legal','brand','aliases','website','industry','city','address','headcount','scope','asof','hq','factory','registered','stage','priority','state','resume','tags','sources','review','related'];
- const systems='im hr ats pay oa rival rivalStatus renew other'.split(' '),custom=Object.keys(labels).filter(k=>k.startsWith('@'));
+ const systems='im hr ats pay oa rival rivalStatus renew other'.split(' ').filter(allowed);
  let url='obsidian://open?vault=ClientBook&file='+encodeURIComponent(a.path);
  let panes={
- '资料':'<div class="grid" id="basic">'+fields(keys,a)+custom.map(k=>field(k,val(a,k))).join('')+'</div><div class="muted gap">别名、标签、来源及关联 ID 可用顿号分隔。核对完毕后可清空待核事项。</div><label class="field">笔记<textarea rows="6" id="memoText">'+E(a.notes)+'</textarea></label>',
- '跟进':listEditor('tasks',a.tasks)+listEditor('logs',a.logs),
- '业务系统':'<div class="grid chunk" id="sys">'+fields(systems,a)+'</div>'+listEditor('systems',a.systems),
- '联系人':listEditor('contacts',a.contacts),
+
+ '资料':'<div class="grid" id="basic">'+fields(keys,a)+customFields(a)+'</div><div class="muted gap">别名、标签、来源及关联 ID 可用顿号分隔。核对完毕后可清空待核事项。</div><label class="field">笔记<textarea rows="6" id="memoText">'+E(a.notes)+'</textarea></label>',
+ '跟进':Sales.quick(a)+listEditor('tasks',a.tasks)+listEditor('logs',a.logs),
+ [viewLabel('业务系统')]:'<div class="grid chunk" id="sys">'+fields(systems,a)+'</div>'+listEditor('systems',a.systems),
+ '联系人':Sales.btn('network:'+a.id,'任职经历与引荐路径','tint')+listEditor('contacts',a.contacts),
  '企业动态':listEditor('news',a.news),
+ '项目与人脉':Sales.card(a),
  '关联与面板':'<h3 class="gap">所在面板</h3><div class="line chunk">'+membership(id).map(p=>'<span class="pill">'+E(p.name)+' · '+E(val(a,'section',p))+'</span>').join('')+'<button id="manageJoin" class="flat">调整归属</button></div><h3 class="gap">相关企业</h3><div class="block">'+companies.filter(b=>b.id!==a.id&&(a.related?.includes(b.id)||b.related?.includes(id)||a.brand&&b.brand===a.brand)).map(b=>'<button data-related="'+b.id+'">'+E(b.name)+' · '+b.id+'</button>').join('')+'<small>共享品牌或关联 ID 的企业会显示在这里。历史编号 '+E(str(a.oldIds)||'无')+'</small></div><button class="tint" id="lookup">查找相似企业并合并</button>'
  };
  let el=modal(a.name,'<div class="between"><div class="line"><strong>'+a.id+'</strong><span class="muted">'+E(str(a.sources))+'</span></div><a href="'+E(url)+'">用 Obsidian 打开 ↗</a></div><nav>'+Object.keys(panes).map(k=>'<button data-tab="'+k+'">'+k+(k==='联系人'?' '+A(a.contacts).length:'')+'</button>').join('')+'</nav>'+Object.entries(panes).map(([k,h])=>'<div class="tabPane" data-pane="'+k+'">'+h+'</div>').join('')+'<datalist id="crmstatus">'+options(['正常','已核实','待核实','已回复','停联','已离职','疑似退信','归属待核','退订'])+'</datalist>'+bottom('保存档案','<button id="delCard" class="danger">删除</button><span class="push"></span>'),900);
@@ -46,10 +48,10 @@ function openCard(id,start='资料'){
  el.onclick=e=>{if(e.target.dataset.tab)tab(e.target.dataset.tab);if(e.target.dataset.related&&leave())openCard(e.target.dataset.related)};
  $('#delCard').onclick=()=>{if(leave())trashIt([a],true)};$('#manageJoin').onclick=()=>{if(leave())join([a],true)};$('#lookup').onclick=()=>{if(leave())intake(null,a)};
  bindSave(el,async()=>{
- let raw={...vals($('#basic')),...vals($('#sys')),notes:$('#memoText').value,custom:{...a.custom}};
- for(let k of custom){if(raw[k])raw.custom[k.slice(1)]=raw[k];else delete raw.custom[k.slice(1)];delete raw[k]}
+ let raw={...vals($('#basic')),...vals($('#sys')),notes:$('#memoText').value,custom:readCustom($('#basic'),a)};
  for(let k of Object.keys(model)){
   let items=records(el,k);
+  if(k==='logs')for(const r of items)if(!r.kind)r.kind='待归类';
   if(items.length!==$$('[data-list="'+k+'"] .record',el).length){throw Error('请补全或移除空白的'+model[k][0])}
   if(k==='tasks'&&items.some(i=>!i.title)||k==='news'&&items.some(i=>!i.title)||k==='logs'&&items.some(i=>!i.text||i.date&&!/^\d{4}-\d\d-\d\d(?:[ T]\d\d:\d\d(?::\d\d)?)?$/.test(i.date)))throw Error('请核对待办、动态标题、跟进时间和内容');
   raw[k]=items
@@ -71,22 +73,34 @@ function mergeDialog(a,b){
  el.onclick=e=>{let id=e.target.dataset.keep;if(id)intake(null,id===a.id?b:a,get(id))}
 }
 function filterHTML(rule){
- return '<div class="grid">'+fields(['industry','city','address','tags','sources','stage','priority','state','brand','im','hr','ats','rival','headcount','review'],rule)+field('email',rule.email,'联系人邮箱',['','有邮箱','无邮箱'])+field('eventType',rule.eventType,'业务动态',['','投融资','扩张投产','招聘变化','组织与经营','其他'])+'</div><p class="muted">多个条件同时满足。同一项内用 | 分隔备选值，输入“空白”可查缺失项。</p>'
+ return '<div class="grid">'+fields(['industry','city','address','tags','sources','stage','priority','state','brand','im','hr','ats','rival','headcount','review',...customKeys()].filter(k=>allowed(k)||rule[k]),rule)+field('email',rule.email,'联系人邮箱',['','有邮箱','无邮箱'])+field('eventType',rule.eventType,'业务动态',['','投融资','扩张投产','招聘变化','组织与经营','其他'])+'</div><p class="muted">多个条件同时满足。同一项内用 | 分隔备选值，输入“空白”可查缺失项。</p>'
 }
 function filterForm(){
- let c=cfg(),el=modal('筛选企业',filterHTML(c.filter)+bottom('应用筛选','<button id="emptyFilter">重置</button><button id="toBoard" class="tint">另存为面板</button><span class="push"></span>'));
+ let c=cfg(),el=modal('筛选企业',(Object.keys(c.header).length?'<div class="line gap">表头筛选 '+headerChips()+'</div>':'')+filterHTML(c.filter)+bottom('应用筛选','<button id="emptyFilter">重置</button><button id="toBoard" class="tint">另存为面板</button><span class="push"></span>'));
  function data(){return Object.fromEntries($$('[data-f]',el).map(x=>[x.dataset.f,x.value.trim()]).filter(([k,v])=>v))}
- $('#emptyFilter').onclick=()=>{$$('[data-f]',el).forEach(x=>x.value='')};$('#toBoard').onclick=()=>panelForm(null,[],{rule:data(),mode:'混合'});
- bindSave(el,()=>{c.filter=data();persist();page=0;sel.clear();close();repaint()})
+ let resetHeaders=false;$('#emptyFilter').onclick=()=>{resetHeaders=true;$$('.filterChip',el).forEach(x=>x.remove());$$('[data-f]',el).forEach(x=>x.value='')};$('#toBoard').onclick=()=>{if(!resetHeaders&&Object.keys(c.header).length)return toast('表头精确筛选仅用于当前视图，请清除后设置面板规则');panelForm(null,[],{rule:data(),mode:'混合'})};
+ bindSave(el,()=>{if(resetHeaders)c.header={};c.filter=data();persist();page=0;sel.clear();close();repaint()})
 }
-function columnForm(){
- let c=cfg(),cols=[...c.cols],el=modal('自定义列 · '+view,'<div class="line gap"><label>固定前 <select id="pin" class="short">'+options(['0','1','2','3'],String(c.pin))+'</select> 列</label><button id="restoreCols" class="flat">恢复默认</button><button id="addCustom" class="tint">＋ 新字段</button></div><div class="grid" id="colList"></div>'+bottom('保存视图'));
- function fill(){let all=uniq([...cols,...Object.keys(labels)]).filter(k=>pnow()||!['memo','section'].includes(k));$('#colList').innerHTML=all.map(k=>'<div class="line"><label class="check"><input type="checkbox" data-key="'+E(k)+'" '+(cols.includes(k)?'checked':'')+' '+(k==='name'?'disabled':'')+'>'+E(labels[k])+'</label>'+(cols.includes(k)&&k!=='name'?'<button class="link push" data-up="'+E(k)+'">↑</button>':'')+'</div>').join('')}
- fill();$('#colList').onchange=e=>{let k=e.target.dataset.key;cols=e.target.checked?uniq([...cols,k]):cols.filter(t=>t!==k);fill()};
- $('#colList').onclick=e=>{let k=e.target.dataset.up,i=cols.indexOf(k);if(i>1){[cols[i],cols[i-1]]=[cols[i-1],k];fill()}};
- $('#restoreCols').onclick=()=>{cols=defaults[view].split(' ');if(pnow())cols.splice(1,0,'section','memo');fill()};
- $('#addCustom').onclick=()=>{let k=prompt('新建文本字段名称')?.trim();if(!k)return;if(!/^[\w\u4e00-\u9fa5 -]{1,28}$/.test(k)||['__proto__','prototype','constructor'].includes(k)||Object.values(labels).includes(k))return toast('字段名已存在或含特殊符号');labels['@'+k]=k;cols.push('@'+k);remember('extra',uniq([...read('extra',[]),k]));fill()};
- bindSave(el,()=>{c.cols=cols;c.pin=Number($('#pin').value);persist();close();render()})
+function columnForm(initial=visibleCols()){
+ const c=cfg();let cols=[...initial];
+ const el=modal('自定义列 · '+viewLabel(view),'<div class="line gap"><label>固定前 <select id="pin" class="short">'+options(['0','1','2','3'],String(c.pin))+'</select> 列</label><button id="restoreCols" class="flat">恢复默认</button><button id="addCustom" class="tint push">＋ 全局字段</button></div>'+
+ '<small class="gap">拖动已显示的字段调整顺序。公司抬头始终保留在首列。</small><div id="colList"></div>'+bottom('保存视图'),850);
+ let resetWidth=false;
+ function fill(){
+  const available=Object.keys(labels).filter(k=>allowed(k)&&(pnow()||!['memo','section'].includes(k))&&!cols.includes(k));
+  const groups=[['已显示 · '+cols.length,cols],['联系人',available.filter(k=>contactKeys.has(k))],['全局自定义字段',available.filter(k=>k.startsWith('@'))],['其他字段',available.filter(k=>!contactKeys.has(k)&&!k.startsWith('@'))]];
+  $('#colList').innerHTML=groups.filter(([,keys])=>keys.length).map(([name,keys])=>'<h3>'+name+'</h3><div class="grid">'+keys.map(k=>{
+   const on=cols.includes(k);
+   return '<div class="colItem line" '+(on?'data-col="'+E(k)+'" draggable="'+(k!=='name')+'"':'')+'><label class="check"><input type="checkbox" data-key="'+E(k)+'" '+(on?'checked':'')+' '+(k==='name'?'disabled':'')+'>'+E(labels[k])+'</label>'+(on&&k!=='name'?'<div class="push"><button class="link" data-up="'+E(k)+'" aria-label="前移">↑</button><button class="link" data-down="'+E(k)+'" aria-label="后移">↓</button></div>':'')+'</div>'
+  }).join('')+'</div>').join('');
+  draggableOrder($$('[data-col]',el),t=>t.dataset.col,(a,b,after)=>{moveColumn(cols,a,b,after);dirty=true;fill()})
+ }
+ fill();
+ $('#colList').onchange=e=>{const k=e.target.dataset.key;cols=e.target.checked?uniq([...cols,k]):cols.filter(t=>t!==k);fill()};
+ $('#colList').onclick=e=>{const d=e.target.dataset,k=d.up||d.down;if(!k)return;const i=cols.indexOf(k),j=i+(d.up?-1:1);if(j>0&&j<cols.length){[cols[i],cols[j]]=[cols[j],k];dirty=true;fill()}};
+ $('#restoreCols').onclick=()=>{cols=defaultCols().filter(allowed);cols.splice(Math.max(cols.indexOf('contact'),cols.indexOf('contactEmail'))+1,0,...customKeys().filter(k=>fieldDef(k).show||view==='业务系统'));$('#pin').value='1';resetWidth=dirty=true;fill()};
+ $('#addCustom').onclick=()=>editDefinition(-1,k=>columnForm([...cols,k]));
+ bindSave(el,()=>{c.pin=Number($('#pin').value);if(resetWidth)c.width={};setCols(cols);close();render()})
 }
 function manageBoards(){
  let el=modal('我的面板','<div class="line gap">'+B('createPanel','＋ 新建面板','primary')+'</div>'+boards.map(p=>'<div class="between record"><div><strong>'+E(p.name)+'</strong><small>'+E(p.mode)+' · '+panelIndex.get(p.id).size+' 家 '+(p.archived?' · 已归档':'')+'</small></div><div class="line"><button data-info="'+p.id+'">设置</button><button class="flat" data-copy="'+p.id+'">复制</button></div></div>').join(''),620);
@@ -120,8 +134,42 @@ async function removeMember(p,list){
  let ids=list.map(a=>a.id);await save(p,{ids:p.ids.filter(id=>!sel.has(id)),exclude:uniq([...p.exclude,...ids])});sel.clear()
 }
 function bulk(){
- let list=chosen();if(!list.length)return toast('请先勾选企业');
- let el=modal('批量修改 · '+list.length+' 家','<select id="bk" class="gap">'+['tags','priority','stage','state','industry','city','im','hr','rival'].map(k=>Opt(k,labels[k])).join('')+'</select>'+field('value','','填入内容')+'<p class="muted">标签会追加，其他字段将覆盖现值。</p>'+bottom('确认修改'),520);
- bindSave(el,async()=>{let k=$('#bk').value,v=vals(el).value;if(!v)return toast('请输入内容');await mass(list.map(a=>({id:a.id,rev:a.rev,changes:{[k]:k==='tags'?uniq([...A(a.tags),...split(v)]):v}})));close();await reload();toast('已更新 '+list.length+' 家企业')})
+ const list=chosen(),p=pnow();if(!list.length||list.length!==sel.size)return toast('请选择有效企业');
+ const keys=['stage','priority','state','next','task','tags','industry','city',...(p?['section','memo']:[]),...customKeys(),
+  'brand','address','hq','factory','registered','headcount','scope','asof','resume','im','hr','ats','pay','oa','other','rival','rivalStatus','renew','sources'].filter(allowed);
+ const el=modal('批量编辑 · '+N(list.length)+' 家企业','<div class="block">'+E(list.slice(0,3).map(a=>a.name).join('、'))+(list.length>3?' 等':'')+'</div>'+
+ '<label class="field gap">修改字段<select id="bk">'+keys.map(k=>Opt(k,labels[k])).join('')+'</select></label><div id="bulkValue"></div><div class="muted gap" id="impact"></div>'+bottom('确认修改'),550);
+ const key=$('#bk'),box=$('#bulkValue');
+ function draw(){
+  const k=key.value,extra=k.startsWith('@'),append=lists.includes(k),local=['section','memo'].includes(k);
+  box.innerHTML=extra?customControl(k):field(k,'','统一填写',k==='section'?p.sections:null);
+  const count=list.filter(a=>!!val(a,k,p)).length;
+  if(['next','task'].includes(k)){$('#impact').textContent='更新每家企业最早的未完成待办，没有待办时将新增一条。其他待办保持不变。';return}
+  $('#impact').textContent=(local?'仅更新当前面板。':'')+(append?'追加至已有内容，自动去重。':'将覆盖 '+N(count)+' 家已有值，填入 '+N(list.length-count)+' 家空白值。')+'本次修改可整批撤销。'
+ }
+ key.onchange=draw;draw();
+ bindSave(el,async()=>{
+  const k=key.value,custom=k.startsWith('@'),v=custom?readCustom(box,{})[k.slice(1)]:vals(box)[k];
+  if(!v||!v.length)return toast('请输入或选择要填入的内容');
+  const targets=list.filter(a=>lists.includes(k)?v.some(x=>!A(a[k]).includes(x)):val(a,k,p)!==v);
+  if(!targets.length)return toast('所选企业的内容相同，无需修改');
+  if(!confirm('确认将 '+N(targets.length)+' 家企业的「'+labels[k]+'」'+(lists.includes(k)?'追加':'改为')+'「'+str(v)+'」？'))return;
+  if(k==='section'||k==='memo'){
+   const prop=k==='section'?'places':'memos',map={...p[prop]};
+   for(const a of targets)map[a.id]=v;
+   await patch(p,{[prop]:map,ids:uniq([...p.ids,...targets.map(a=>a.id)])})
+  }else{
+   await mass(targets.map(a=>{
+    let changes;
+    if(k==='next'||k==='task'){
+     const tasks=[...A(a.tasks)],first=facts(a).tasks[0];
+     const entry={...(first||{date:'',title:'跟进 '+a.name,done:false}),[k==='next'?'date':'title']:v};
+     if(first)tasks[tasks.indexOf(first)]=entry;else tasks.push(entry);
+     changes={tasks}
+    }else changes=custom?{custom:customChange(a,k,v)}:{[k]:lists.includes(k)?uniq([...A(a[k]),...v]):v};
+    return {id:a.id,rev:a.rev,changes}
+   }))
+  }
+  sel.clear();close();await reload();toast('已更新 '+N(targets.length)+' 家企业的'+labels[k])
+ })
 }
-

@@ -577,7 +577,8 @@ def _prose(s):
     return _from_fields(d)
 
 
-def _tables(rows):
+def _tables(rows, custom=None):
+    headers_map = {**_HEADERS, **(custom or {})}
     rows=[[ _s(x) for x in row ] for row in rows if any(_s(x) for x in row)]
     if not rows:
         return []
@@ -586,7 +587,7 @@ def _tables(rows):
     keys=[]
     headers=[]
     for i,r in enumerate(rows[:12]):
-        found=[_HEADERS.get(_key(cell),"") for cell in r]
+        found=[headers_map.get(_key(cell),"") for cell in r]
         if any(k in found for k in ("name","legal","aliases","brand","id")) and (len(found)==1 or sum(bool(k) for k in found)>=2 or (found[0]=="name" and not any(r[1:]))):
             keys=found
             headers=r
@@ -618,7 +619,9 @@ def _tables(rows):
                     fields[k]=cell
                 else:
                     other.append((headers[ix]+" " if ix<len(headers) and headers[ix] else "")+cell)
+            extra={k[1:]:fields.pop(k) for k in list(fields) if k.startswith('@')}
             row=_from_fields(fields,other) or {"notes":" ｜ ".join(r)}
+            if extra:row["custom"]=extra
         if not row or row.get("name","") in ("合计","序号","总计","汇总","统计") or r==headers:
             continue
         result.append(row)
@@ -650,7 +653,7 @@ def _records(lines):
         yield "\n".join(chunk)
 
 
-def parse_text(text):
+def parse_text(text,custom=None):
     """Parse one passage, a newline list, clipboard cells, CSV or a Markdown table."""
     if not isinstance(text,str) or not text.strip():
         return []
@@ -661,20 +664,20 @@ def parse_text(text):
     if len(lines)>_MAX_ROWS+1:
         raise ValueError("单次识别限 20,000 行，请分批导入")
     if "\t" in text:
-        return _tables(list(csv.reader(io.StringIO(text),delimiter="\t")))
+        return _tables(list(csv.reader(io.StringIO(text),delimiter="\t")) ,custom)
     if any("|" in l for l in lines):
         raw=[l.strip().strip("|").split("|") for l in lines if not re.fullmatch(r"[\s|:-]+",l)]
         if raw and len(raw[0])>1:
-            return _tables(raw)
+            return _tables(raw,custom)
     for sep in (",","，",";"):
         if sep in text and len(lines)>1:
             rows=list(csv.reader(io.StringIO(text),delimiter=sep))
-            if any(sum(_key(x) in _HEADERS for x in row)>=2 for row in rows[:4]):
-                return _tables(rows)
+            if any(sum(_key(x) in _HEADERS or _key(x) in (custom or {}) for x in row)>=2 for row in rows[:4]):
+                return _tables(rows,custom)
     return [_prose(ss) or {"notes":ss} for ss in _records(lines)]
 
 
-def parse_upload(filename,data):
+def parse_upload(filename,data,custom=None):
     """Parse visible sheets or delimited text, never execute formulas or load external links."""
     if len(data)>20*1024*1024:
         raise ValueError("单文件不能超过 20 MB")
@@ -706,7 +709,7 @@ def parse_upload(filename,data):
                             raise ValueError("表格内容过多，请分批")
                         if any(x is not None for x in r):
                             block.append(r)
-                    result.extend(_tables(block))
+                    result.extend(_tables(block,custom))
                 return result
             finally:
                 wb.close()
@@ -731,6 +734,6 @@ def parse_upload(filename,data):
         sep="\t" if ext==".tsv" or "\t" in s.split("\n",1)[0] else ","
         if sep=="," and ";" in s.split("\n",1)[0] and "," not in s.split("\n",1)[0]:
             sep=";"
-        return _tables(list(csv.reader(io.StringIO(s,newline=""),delimiter=sep)))
-    return parse_text(s)
+        return _tables(list(csv.reader(io.StringIO(s,newline=""),delimiter=sep)),custom)
+    return parse_text(s,custom)
 
