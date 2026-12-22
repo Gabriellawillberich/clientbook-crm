@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>客户簿 ClientBook CRM · 企业工作台</title><link rel="icon" href="data:,"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="extras.css">
+<script defer src="extras.js"></script><script defer src="app.js"></script><script defer src="editor.js"></script><script defer src="intake.js"></script><script defer src="print.js"></script></head>
+<body><div id="shell">
+<aside><div class="brand"><span class="mark"><i></i><i></i><i></i><i></i></span>ClientBook</div>
+<div id="navigation"></div><div class="personal"><span>C</span><div>个人工作台<small id="status">正在读取本地笔记</small></div><button id="sync" title="同步本机笔记">↻</button></div></aside>
+<main><header><button id="expand" aria-label="侧栏">☰</button><div id="heading"><h1>全部抬头</h1></div>
+<label class="search"><span id="lens"></span><input id="query" type="search" placeholder="查公司、品牌、联系人或 ID" autocomplete="off"></label>
+<button id="fresh">刷新动态</button><button id="new" class="primary">＋ 新增抬头</button></header>
+<div id="warnings"></div><div id="cards"></div>
+<section id="workspace"><div id="bar"></div><div id="stage"><div class="empty">正在打开本机档案…</div></div><footer id="footer"></footer></section>
+</main></div>
+<div id="overlay" hidden><div id="dialog" role="dialog" aria-modal="true"><div class="dhead"><h2></h2><button id="dismiss" aria-label="关闭">×</button></div><div id="content"></div></div></div>
+<div id="toast" role="status" hidden></div><div id="printview" hidden></div>
+</body></html>

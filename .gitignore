@@ -1,0 +1,38 @@
+# Only application source and documentation are tracked.
+/*
+!/.gitignore
+!/README.md
+!/requirements.txt
+!/启动 ClientBook.command
+!/crm/
+/crm/*
+!/crm/*.py
+!/crm/static/
+/crm/static/*
+!/crm/static/*.css
+!/crm/static/*.js
+!/crm/static/index.html
+!/crm/vendor/
+/crm/vendor/*
+!/crm/vendor/yaml/
+/crm/vendor/yaml/*
+!/crm/vendor/yaml/*.py
+!/crm/vendor/yaml/LICENSE
+
+# Local vault, imports, exports, credentials and backup files
+ClientBook/
+GA-CRM/
+.ga-local/
+.obsidian/
+imports/
+output/
+*.xls*
+*.csv
+*.tsv
+*.zip
+*.json
+*.files/
+.env*
+.venv/
+__pycache__/
+.DS_Store
