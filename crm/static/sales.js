@@ -8,11 +8,13 @@ const Sales=(()=>{
  const input=(k,title,v='',type='text')=>'<label class="field '+(type==='area'?'full':'')+'">'+E(title)+(
   Array.isArray(type)?'<select data-x="'+k+'">'+type.map(t=>Array.isArray(t)?Opt(t[0],t[1],t[0]===v):Opt(t,t,t===v)).join('')+'</select>':
   type==='area'?'<textarea data-x="'+k+'" rows="3">'+E(v)+'</textarea>':'<input data-x="'+k+'" type="'+type+'" value="'+E(v)+'">')+'</label>';
- const grid=(...items)=>'<div class="grid">'+items.join('')+'</div>', data=el=>Object.fromEntries($$('[data-x]',el).map(i=>[i.dataset.x,i.value.trim()]));
+ const grid=(...items)=>'<div class="grid">'+items.join('')+'</div>', data=el=>readInputs($$('[data-x]',el));
+ const readInputs=inputs=>Object.fromEntries(inputs.map(i=>[i.dataset.x,i.value.trim()]));
  const getX=(el,k)=>$('[data-x="'+k+'"]',el);
  function form(title,body,submit,caption='保存',width=900){
   let el=modal(title,'<div class="sales">'+body+'</div>'+(submit?bottom(caption):''),width);
-  if(submit)bindSave(el,()=>submit(data(el),el));return el
+  // Project fields have their own scope (e.g. deal kind vs. activity kind).
+  if(submit)bindSave(el,()=>submit(readInputs($$('[data-x]',el).filter(i=>!i.closest('.project-choice'))),el));return el
  }
  const money=r=>r.amount?Number(r.amount).toLocaleString('zh-CN')+' '+(r.currency||'CNY'):'金额待定';
  const projectOpts=a=>[['','未指定项目'],...A(a.deals).map(x=>[x.uid,x.name])];
@@ -69,14 +71,70 @@ const Sales=(()=>{
  }
  const csv=rows=>'\uFEFF'+rows.map(row=>row.map(v=>{let s=str(v);return '"'+(/^[\s]*[=+@-]/.test(s)?"'":'')+s.replaceAll('"','""')+'"'}).join(',')).join('\r\n');
  function replace(a,k,i,obj){const arr=A(a[k]).slice();if(i>=0)arr[i]=obj;else arr.push(obj);return arr}
- const quick=a=>'<div class="sale-choice">'+btn('log:'+a.id,'＋ 记跟进','primary')+btn('business:'+a.id,'项目与合同','tint')+btn('timeline:'+a.id,'跟进详情 · 附会议 TXT','tint')+'</div>';
+ const quick=a=>'<div class="sale-choice">'+btn('log:'+a.id,'＋ 记跟进','primary')+btn('deal:'+a.id,'＋ 新建商机','tint')+btn('business:'+a.id,'项目与合同','tint')+btn('timeline:'+a.id,'跟进详情 · 附会议 TXT','tint')+'</div>';
  const card=a=>'<div class="sales">'+quick(a)+line(tag(cooperation(a)),E(A(a.deals).map(d=>d.name+' · '+d.stage).join(' / ')||'暂无商机'),btn('network:'+a.id,'人脉关系','link'))+'</div>';
+ function projectLink(a,r){
+  if(!r.project)return '';
+  const i=A(a.deals).findIndex(d=>d.uid===r.project);
+  return i<0?info('原商机待核对'):btn('overview:'+a.id+':'+i,a.deals[i].name+' ↗','link')
+ }
  function timeline(a,project=''){
   const logs=A(a.logs).map((r,i)=>({r,i})).filter(x=>!project||x.r.project===project).sort((x,y)=>y.r.date.localeCompare(x.r.date));
-  form(a.name+' · 跟进详情',quick(a)+logs.map(({r,i})=>line(E(r.date||'日期待补')+info([r.channel,r.participants].filter(Boolean).join(' · ')),E(r.text)+info([r.outcome,r.sourceLabel,r.uid].filter(Boolean).join(' · ')),btn('log:'+a.id+':'+i,'编辑')+btn('meeting:'+a.id+':'+i,r.meeting?'查看会议':'附 TXT','tint'))).join('')+(logs.length?'':'<p>先记录一次沟通，再添加会议转写。</p>'),null,'',1080)
+  form(a.name+' · 跟进详情',quick(a)+logs.map(({r,i})=>line(E(r.date||'日期待补')+info([r.channel,r.participants].filter(Boolean).join(' · ')),E(r.text)+info([r.outcome,r.sourceLabel].filter(Boolean).join(' · '))+projectLink(a,r),btn('log:'+a.id+':'+i,'编辑')+btn('meeting:'+a.id+':'+i,r.meeting?'查看会议':'附 TXT','tint'))).join('')+(logs.length?'':'<p>先记录一次沟通，再添加会议转写。</p>'),null,'',1080)
  }
  function log(...args){return S.quickLog(...args)}
  const dealKinds=['新签','续约','扩容','交叉销售','集团扩展'],stages=['初步接触','需求确认','方案沟通','技术评估','商务谈判','已签约','暂缓','已关闭'];
+ const activeStages=stages.filter(s=>!['已签约','已关闭','暂缓'].includes(s));
+ function projectChoice(a,project=''){
+  const key=uid('choice'),deals=A(a.deals).filter(d=>d.uid);
+  const missing=project&&!deals.some(d=>d.uid===project);
+  const radio=(mode,label,checked,disabled=false)=>'<label class="check"><input type="radio" name="'+key+'" value="'+mode+'" '+(checked?'checked ':'')+(disabled?'disabled':'')+'>'+label+'</label>';
+  const opts=[['','请选择本企业的商机'],...deals.map(d=>[d.uid,[d.name,d.kind,d.stage,d.due].filter(Boolean).join(' · ')])];
+  if(missing)opts.push([project,'原商机已找不到，请核对']);
+  return '<div class="project-choice full" role="group" aria-label="本次跟进的商机">'+
+   '<div class="sale-choice">'+radio('none','不关联',!project)+radio('create','新建商机',false)+radio('link','关联已有商机',!!project,!deals.length&&!project)+
+   (!deals.length&&!project?info('本企业暂无商机'):'')+'</div>'+
+   '<div class="project-existing" '+(project?'':'hidden')+'>'+input('project','选择商机',project,opts)+'</div>'+
+   '<div class="project-new" hidden></div></div>'
+ }
+ document.addEventListener('change',e=>{
+  if(!e.target.matches('.project-choice input[type="radio"]'))return;
+  const box=e.target.closest('.project-choice'),mode=e.target.value,create=$('.project-new',box);
+  $('.project-existing',box).hidden=mode!=='link';
+  create.hidden=mode!=='create';
+  if(!create.hidden&&!create.childElementCount){
+   create.innerHTML=grid(input('name','商机名称（必填）'),input('kind','业务类型','新签',dealKinds),input('stage','销售阶段',activeStages[0],activeStages),
+    input('product','产品与范围'),input('amount','预计金额（元）','','number'),input('due','预计签约日','','date'))+
+    info('保存后自动加入商机管理，本条跟进将作为商机来源。');
+   const amount=getX(create,'amount');amount.min='0';amount.step='0.01'
+  }
+ });
+ function applyProject(root,a,item,ch){
+  const box=$('.project-choice',root),mode=$('input:checked',box).value;
+  if(mode==='none'){
+   delete item.project;
+   return ''
+  }
+  if(mode==='link'){
+   const id=getX(box,'project').value,d=A(a.deals).find(d=>d.uid===id);
+   if(!id||!d){
+    if(id&&id===item.project)return '';
+    throw Error('请选择本企业的商机')
+   }
+   item.project=id;
+   return '已关联「'+d.name+'」'
+  }
+  const create=$('.project-new',box),v=data(create);
+  if(!v.name)throw Error('请填写商机名称');
+  if(!getX(create,'amount').validity.valid)throw Error('预计金额须为非负数，最多两位小数');
+  if(!getX(create,'due').validity.valid||v.due&&!S.dayValid(v.due))throw Error('请核对预计签约日');
+  const deals=ch.deals||A(a.deals);
+  if(deals.some(d=>d.name.trim()===v.name&&!['已签约','已关闭'].includes(d.stage)))throw Error('本企业已有同名商机，请选择关联或区分商机名称');
+  item.uid=item.uid||uid('ACT');
+  item.project=uid('OP');
+  ch.deals=[...deals,{...v,uid:item.project,source:item.uid,currency:'CNY'}];
+  return '已新建并关联「'+v.name+'」'
+ }
  function deal(a,i=-1,signal=-1){
   i=+i;let d=A(a.deals)[i]||{},sig=A(a.signals)[signal];
   form(a.name+' · 商机',grid(input('name','商机名称',d.name||sig?.name),input('kind','业务类型',d.kind||(sig?'扩容':'新签'),dealKinds),input('stage','销售阶段',d.stage,stages),
@@ -141,6 +199,14 @@ const Sales=(()=>{
    '<div class="sale-choice">'+btn('log:'+id+':-1:'+d.uid,'＋ 项目跟进','primary')+btn('compare:'+id+':'+i,'跨会议对比','tint')+'</div>'+
    logs.map(({r,n})=>line(E(r.date)+info(r.channel),E(r.text)+info(r.participants),btn('log:'+id+':'+n,'编辑')+btn('meeting:'+id+':'+n,r.meeting?'会议分析':'附 TXT'))).join(''),null,'',1000)
  }
+ function dealRow({a,d,i}){
+  const logs=A(a.logs).filter(r=>r.project===d.uid);
+  const last=logs.reduce((prev,r)=>!prev||r.date>=prev.date?r:prev,null);
+  const summary=last?info('最近跟进 · '+last.date+'　'+last.text.replace(/\s+/g,' ').slice(0,72)+(last.text.length>72?'…':'')):'';
+  return line('<strong>'+E(d.name)+'</strong>'+info(a.name),tag(d.stage)+' '+E(d.kind+' · '+money(d))+
+   info([d.due,d.owner,d.risk].filter(Boolean).join(' / '))+summary,
+   btn('log:'+a.id+':-1:'+d.uid,'＋ 记跟进','tint')+btn('overview:'+a.id+':'+i,'项目全貌'+(logs.length?' · '+logs.length+' 条':''))+btn('deal:'+a.id+':'+i,'编辑'))
+ }
  function opportunityView(root,tools,f){
   const pool=current==='pool',range=Number(read('renewDays',90));
   tools.innerHTML=input('select','筛选',f.select,['全部',...(pool?['在约','待生效','已签约待补','历史客户','即将到期','续约风险','增购机会','未约下次']:dealKinds)])+
@@ -174,9 +240,9 @@ const Sales=(()=>{
    line('<strong>'+E(a.name)+'</strong>'+info(dates.length?'最近到期 '+dates[0]:'无明确到期日'),tags.map(t=>tag(t,/风险|即将|待补/.test(t))).join(' ')+
     info('已购 · '+(cs.flatMap(c=>parse(c.lines).map(l=>l.product+' '+l.quantity)).join('、')||'待补'))+
     E(active?[...risk,...opps.map(o=>o.name+' · '+o.stage),...signals.map(s=>s.status+' · '+s.reason)].join(' / '):'已暂停触达'),btn('business:'+a.id,'客户经营','tint')+btn('deal:'+a.id,'＋ 商机')):
-   line('<strong>'+E(d.name)+'</strong>'+info(a.name),tag(d.stage)+' '+E(d.kind+' · '+money(d))+info([d.due,d.owner,d.risk].filter(Boolean).join(' / ')),btn('overview:'+a.id+':'+i,'项目全貌','tint')+btn('deal:'+a.id+':'+i,'编辑')),pool?'家':'项',pool?'选择「已签约」后企业会自动进入这里。':'点击「新建商机」，把同一企业的不同需求分开跟进。')
+   dealRow({a,d,i}),pool?'家':'项',pool?'选择「已签约」后企业会自动进入这里。':'在企业「记跟进」时选择「新建商机」，或点击上方「新建商机」。')
  }
- Object.assign(S,{uid,parse,btn,tag,info,input,getX,grid,data,form,line,match,picker,bindTools,list,download,csv,replace,projectOpts,dealKinds,kinds,channels,answers,outcome,entries,value,cooperation,inline,quick,card,nav:navItems,draw,log,business,timeline,
+ Object.assign(S,{uid,parse,btn,tag,info,input,getX,grid,data,form,line,match,picker,bindTools,list,download,csv,replace,projectOpts,projectChoice,applyProject,dealKinds,kinds,channels,answers,outcome,entries,value,cooperation,inline,quick,card,nav:navItems,draw,log,business,timeline,
   dayValid:v=>/^\d{4}-\d\d-\d\d(?:[ T](?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?)?$/.test(v)&&Number.isFinite(Date.parse(v.slice(0,10)))&&new Date(v.slice(0,10)).toISOString().slice(0,10)===v.slice(0,10),
   enter(k){S.filters={};S.offset=0;$('#query').placeholder='查公司、品牌、联系人或 ID';S.selection?.clear();S.excluded?.clear()}
  });

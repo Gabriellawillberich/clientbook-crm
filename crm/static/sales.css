@@ -36,3 +36,12 @@
 .sheet.report-sheet .report-body{font:12pt/1.6 "PingFang SC",sans-serif;white-space:pre-wrap;word-break:break-all;overflow:hidden}
 @media(max-width:760px){.sale-line>div:first-child{flex-basis:100%}#stage .sales .sale-actions{max-width:100%}.sale-line{gap:5px}.sale-tools label{min-width:115px}}
 .taskRow{display:flex;align-items:end;gap:6px;margin:6px 0}.taskRow .grid{flex:1;grid-template-columns:2fr 1fr 1fr}.sales textarea{width:100%;resize:vertical}.sales summary{cursor:pointer}.accounts td[data-k="logAction"] button{padding:5px 9px;white-space:nowrap}.sales .check{overflow-wrap:anywhere}.sales [hidden]{display:none!important}.sales #jsonPreview{white-space:pre-wrap;overflow:auto;max-height:290px}
+.project-choice{background:var(--bg);padding:0 12px;border-radius:10px;min-width:0}
+.project-choice .sale-choice{padding:10px 0;gap:10px 20px}
+.project-choice .check:has(:disabled){color:var(--muted);cursor:default}
+.project-choice .check:has(:checked){color:var(--accent);font-weight:600}
+.project-choice input[type=radio]{accent-color:var(--accent);margin:0}
+.project-choice .project-existing,.project-choice .project-new{padding:2px 0 12px}
+.project-choice small{color:var(--muted)}
+.project-choice select{width:100%;min-width:0}
+.project-choice .grid{margin-bottom:8px}

@@ -196,18 +196,19 @@
    S.meetingFields+'<button id="analyze" class="tint">提取决策链线索</button>'+
    '<p>原文保存在 Obsidian 的「04-会议记录」。按对话人、议题和立场各取第一条匹配原话，角色和权限需核实。</p>'+
    '<div class="between"><h3 id="findings">议题与角色</h3><button id="addAssessment">＋ 人工判断</button></div><div id="assessments"></div>'+
-   grid(input('project','关联商机',r.project,S.projectOpts(a)),input('action','确认新增待办（可选）'),input('day','待办日','','date'))+
+   S.projectChoice(a,r.project)+grid(input('action','确认新增待办（可选）'),input('day','待办日','','date'))+
    (r.meeting?'<button id="detach" class="danger">解除关联 / 删除副本</button>':''),async v=>{
     const text=$('#transcript',el).value;
     if(!text.trim())throw Error('请先选择 TXT 或粘贴原文');
     if($('.assessment',el)&&text!==analyzed)throw Error('原文已变化，请先重新分析以校对行号');
     const rows=$$('.assessment',el).map(data);const lineCount=text.split('\n').length;
     if(rows.some(x=>!Number.isInteger(+x.at)||+x.at<1||+x.at>lineCount))throw Error('原文行号超出范围');
-    const item={...r,channel:r.channel||'会议',project:v.project,meeting:r.meeting||'',uid:r.uid||S.uid('ACT')};
+    const item={...r,channel:r.channel||'会议',meeting:r.meeting||'',uid:r.uid||S.uid('ACT')};
     const ch={logs:S.replace(a,'logs',+i,item)};
-    if(v.action)ch.tasks=[...A(a.tasks),{title:v.action,date:v.day,done:false,activity:item.uid,project:v.project}];
+    const linked=S.applyProject(el,a,item,ch);
+    if(v.action)ch.tasks=[...A(a.tasks),{title:v.action,date:v.day,done:false,activity:item.uid,project:item.project}];
     await S.persistLog(a,ch,item,ps,attachment,rows,old.rev);
-    close();toast('会议已关联，未增加沟通次数')
+    close();toast('会议已关联'+(linked?'，'+linked:'，未增加沟通次数'))
    },'保存会议与确认项',960);
   let analyzed=old.text||'';
   const display=(rows)=>{

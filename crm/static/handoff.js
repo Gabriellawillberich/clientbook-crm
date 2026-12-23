@@ -79,7 +79,7 @@
   const taskRow=t=>'<div class="taskRow">'+grid(input('task','待办事项',t.title),input('deadline','截止日期',t.date,'date'),input('time','截止时间',t.time,'time'))+'<button class="link" type="button">移除</button></div>';
   const n=rows.findIndex(x=>x.id===a.id),nextAccount=n<0?null:rows.slice(n+1).find(x=>isCo(x)&&!x.trash);
   const el=form(a.name+' · '+(i<0?'记跟进':'编辑跟进'),
-   grid(input('text','跟进记录',r.text,'area'),input('date','发生日期',r.date?.slice(0,10)||today(),'date'),input('channel','沟通方式',r.channel,['',...S.channels]),input('project','关联商机',r.project||project,S.projectOpts(a)))+
+   grid(input('text','跟进记录',r.text,'area'),input('date','发生日期',r.date?.slice(0,10)||today(),'date'),input('channel','沟通方式',r.channel,['',...S.channels]))+S.projectChoice(a,r.project||project)+
    '<div class="sale-choice"><label class="check"><input type="checkbox" id="withTasks">添加待办</label>'+info('⌘ / Ctrl + Enter 保存')+'</div>'+
    '<div id="taskBox" hidden><div id="taskRows"></div><button id="moreTask" class="tint">＋ 再加一项</button></div>'+
    (associated.length?'<details '+(i>=0||current==='today'?'open':'')+'><summary>已有待办 · 勾选完成</summary>'+associated.map(({t,n})=>'<label class="check"><input type="checkbox" data-check="'+n+'" '+(t.done?'checked':'')+'>'+E([t.date,t.time,t.title].filter(Boolean).join(' '))+'</label>').join('')+'</details>':'')+
@@ -102,6 +102,7 @@
     if(source&&!item.sourceLabel)item.sourceLabel=contactName(source);
     if(attachment?.text().trim()&&!item.channel)item.channel='会议';
     const ch={logs:S.replace(a,'logs',i,item)};
+    const linked=S.applyProject(root,a,item,ch);
     if(source||who.length)ch.contacts=ps;
     const updated=tasks.map(t=>({...t}));
     for(const t of $$('[data-check]',root))updated[+t.dataset.check].done=t.checked;
@@ -114,7 +115,7 @@
     const first=updated.find(t=>t.activity===item.uid&&!t.done);
     if(updated.some(t=>t.activity===item.uid)){item.next=first?.title||'';item.due=first?.date||''}
     const advance=goNext;goNext=false;
-    await persistLog(a,ch,item,ps,attachment);close();toast('跟进已保存');
+    await persistLog(a,ch,item,ps,attachment);close();toast('跟进已保存'+(linked?'，'+linked:''));
     if(advance&&get(nextAccount.id))S.quickLog(get(nextAccount.id))
    },'保存跟进',840);
   const attachment=r.meeting?null:attach(el,ps);

@@ -263,7 +263,7 @@ $('#dismiss').onclick=dismiss;$('#overlay').onclick=e=>{if(e.target.id==='overla
 document.onkeydown=e=>{if(e.key==='Escape'&&!$('#overlay').hidden&&!e.isComposing)dismiss()};
 $('#lens').innerHTML=icon('search');$('#fresh').innerHTML=icon('sync')+'刷新动态';$('#fresh').onclick=()=>act('fresh');$('#new').onclick=()=>intake(pnow());$('#expand').onclick=()=>document.body.classList.toggle('expand');
 let debounce;$('#query').oninput=e=>{clearTimeout(debounce);debounce=setTimeout(()=>{q=e.target.value;page=0;sel.clear();repaint()},140)};
-$('#sync').onclick=async()=>{const h=await api('/api/health');if(h.release!=='3.0.0'&&!dirty&&!edit){location.reload();return}await api('/api/scan',{});await loadSchema();await reload();toast('已检查 Obsidian 文件变动')};
+$('#sync').onclick=async()=>{const h=await api('/api/health');if(h.release!=='3.1.0'&&!dirty&&!edit){location.reload();return}await api('/api/scan',{});await loadSchema();await reload();toast('已检查 Obsidian 文件变动')};
 window.CRM={all:()=>companies,panels:resolved,modal,close,toast,api,patch,reload,open:id=>openCard(id),today,esc:E};
 document.addEventListener('DOMContentLoaded',async()=>{
  try{await loadSchema();await reload();let id=resolveAccount(location.hash.slice(1));if(get(id))openCard(id)}catch(e){fail(e);$('#status').textContent='连接中断'}

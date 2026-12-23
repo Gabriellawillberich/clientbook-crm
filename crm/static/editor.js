@@ -8,12 +8,12 @@ const model={
  systems:['业务系统明细',{type:'类型',vendor:'厂商',product:'产品',scope:'适用范围',status:'使用状态',date:'核实日期',expiry:'到期日期',notes:'备注'}],
  news:['业务动态',{date:'日期',type:'事件类型',title:'事件摘要',url:'原文链接',origin:'公开来源',published:'发布日期',verified:'已核实',read:'已读'}]
 };
-function record(k,r={}){
+function record(k,r={},account){
  return '<div class="record" data-origin="'+E(JSON.stringify(r))+'"><div class="grid">'+Object.entries(model[k][1]).map(([key,title])=>{
  if(['done','verified','read'].includes(key))return checkbox(key,title,r[key]);
  if(key==='text'||key==='notes')return '<label class="field full">'+title+'<textarea rows="2" data-f="'+key+'">'+E(r[key])+'</textarea></label>';
  return field(key,r[key],title,null,key==='date'?'YYYY-MM-DD':'').replace('<input ',(key==='date'&&k!=='logs'||key==='published'?'<input type="date" ':'<input ')).replace('data-f="status"','data-f="status" list="crmstatus"')
- }).join('')+(k==='logs'?Sales.inline(r):'')+'</div><div class="line"><button class="link drop push">移除此条</button></div></div>'
+ }).join('')+(k==='logs'?Sales.inline(r)+(account?Sales.projectChoice(account,r.project):''):'')+'</div><div class="line"><button class="link drop push">移除此条</button></div></div>'
 }
 function setupRecords(el){
  el.addEventListener('click',e=>{
@@ -23,7 +23,7 @@ function setupRecords(el){
  })
 }
 function records(el,k){return $$('[data-list="'+k+'"] .record',el).map(x=>({...JSON.parse(x.dataset.origin||'{}'),...vals(x)})).filter(r=>Object.entries(r).some(([key,v])=>!['done','date','status','source','verified','read'].includes(key)&&v))}
-function listEditor(k,arr,id){return '<div class="between gap"><h3>'+model[k][0]+' · '+A(arr).length+'</h3>'+(id?'':'<button class="tint" data-add="'+k+'">＋ 新增</button>')+'</div><div data-list="'+k+'">'+A(arr).map(r=>record(k,r)).join('')+'</div>'}
+function listEditor(k,arr,account){return '<div class="between gap"><h3>'+model[k][0]+' · '+A(arr).length+'</h3>'+(account?'':'<button class="tint" data-add="'+k+'">＋ 新增</button>')+'</div><div data-list="'+k+'">'+A(arr).map(r=>record(k,r,account)).join('')+'</div>'}
 function openCard(id,start='资料'){
  const a=get(id);if(!a)return toast('请先选择一条记录');
  if(a.trash)return trashIt([a],false);
@@ -34,7 +34,7 @@ function openCard(id,start='资料'){
  let panes={
 
  '资料':'<div class="grid" id="basic">'+fields(keys,{...a,related:A(a.related).map(displayId)})+customFields(a)+'</div><div class="muted gap">别名、标签、来源及关联 ID 可用顿号分隔。核对完毕后可清空待核事项。</div><label class="field">笔记<textarea rows="6" id="memoText">'+E(a.notes)+'</textarea></label>',
- '跟进':Sales.quick(a)+listEditor('logs',a.logs,a.id)+listEditor('tasks',a.tasks),
+ '跟进':Sales.quick(a)+listEditor('logs',a.logs,a)+listEditor('tasks',a.tasks),
  [viewLabel('业务系统')]:'<div class="grid chunk" id="sys">'+fields(systems,a)+'</div>'+listEditor('systems',a.systems),
  '联系人':Sales.btn('network:'+a.id,'任职经历与引荐路径','tint')+listEditor('contacts',a.contacts),
  '企业动态':listEditor('news',a.news),
@@ -57,6 +57,8 @@ function openCard(id,start='资料'){
   if(k==='tasks'&&items.some(i=>!i.title)||k==='news'&&items.some(i=>!i.title)||k==='logs'&&items.some(i=>!i.text||i.date&&!/^\d{4}-\d\d-\d\d(?:[ T]\d\d:\d\d(?::\d\d)?)?$/.test(i.date)))throw Error('请核对待办、动态标题、跟进时间和内容');
   raw[k]=items
  }
+ const logRows=$$('[data-list="logs"] .record',el);
+ raw.logs.forEach((item,i)=>Sales.applyProject(logRows[i],a,item,raw));
  if(/^## /m.test(raw.notes))throw Error('自由笔记内请使用三级标题 ###，二级标题用于区分档案栏目');
  let changes=Object.fromEntries(Object.entries(raw).filter(([k,v])=>JSON.stringify(v)!==JSON.stringify(a[k])));
  if(Object.keys(changes).length)await save(a,changes);close();toast('档案已保存')
