@@ -31,7 +31,7 @@ def meeting(store,d):
             raise ValueError('请同时保存跟进')
         a=store.get(d['account'],d['rev'])
         if not is_account(a['id']) or a['trash'] or not d['rev']:raise Conflict('请核对企业')
-        ch={k:v for k,v in d['changes'].items() if k in ('logs','contacts','tasks')}
+        ch={k:v for k,v in d['changes'].items() if k in ('logs','contacts','tasks','deals')}
         r=next((r for r in ch['logs'] if r.get('uid')==d['activity']),None)
         text=d.get('text')
         if not r or not isinstance(text,str) or not text.strip():raise ValueError('请填写会议原文')
@@ -44,7 +44,7 @@ def meeting(store,d):
         meta=dict(id=uid,activity=r['uid'],account=a['id'],date=r.get('date',''),project=r.get('project',''),
                   speakers=d.get('speakers',[]),analysis=d.get('analysis',[]))
         lines=['# '+enc(a['name'])+' · '+enc(meta['date']), '', '企业 [['+a['path'][:-3]+'|'+enc(a['name'])+']]',
-               '跟进 '+r['uid']+'  '+enc(r.get('text')),'项目 '+enc(next((x.get('name') for x in a.get('deals',[]) if x.get('uid')==meta['project']),meta['project'])),'','## 对话人']
+               '跟进 '+r['uid']+'  '+enc(r.get('text')),'项目 '+enc(next((x.get('name') for x in ch.get('deals',a.get('deals',[])) if x.get('uid')==meta['project']),meta['project'])),'','## 对话人']
         for x in meta['speakers']:lines.append('- '+enc(x['label'])+' → '+enc(x.get('name') or '待核对'))
         if meta['analysis']:lines.extend(['','## 决策链与待核实事项'])
         for x in meta['analysis']:

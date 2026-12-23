@@ -30,6 +30,40 @@ def revise(r):
         r['status']='待核对'
     r['version']=str(int(r.get('version') or 0)+1)
 
+def sync_projects(old,ch):
+    """Keep an activity and its own tasks together in the same Markdown write."""
+    if 'logs' not in ch:
+        return
+    projects={d.get('uid') for d in ch.get('deals',old.get('deals',[]))}
+    previous={r['uid']:r.get('project','') for r in old.get('logs',[]) if r.get('uid')}
+    moved={}
+    for r in ch['logs']:
+        uid=r['uid']
+        project=r.get('project','')
+        if project==previous.get(uid,''):
+            continue
+        if project and project not in projects:
+            raise Conflict('商机不存在或不属于该企业，请重新选择')
+        if uid in previous:
+            moved[uid]=(previous[uid],project)
+    if not moved:
+        return
+    tasks=ch.get('tasks',old.get('tasks',[]))
+    for i,t in enumerate(tasks):
+        link=moved.get(t.get('activity'))
+        if link and t.get('project','')==link[0]:
+            if 'tasks' not in ch:
+                ch['tasks']=deepcopy(tasks)
+            ch['tasks'][i]['project']=link[1]
+    # Clear the old source only when this log was explicitly its linked origin.
+    deals=ch.get('deals',old.get('deals',[]))
+    for i,d in enumerate(deals):
+        link=moved.get(d.get('source'))
+        if link and link[0] and d.get('uid')==link[0]:
+            if 'deals' not in ch:
+                ch['deals']=deepcopy(deals)
+            ch['deals'][i]['source']=''
+
 def prepare(old,ch):
     """Called within Store.change. Never rewrite untouched company notes."""
     for key,prefix in [('logs','ACT'),('tasks','TSK'),('contacts','PER'),('deals','OP'),
@@ -60,6 +94,7 @@ def prepare(old,ch):
                 events=json.loads((prev or {}).get('events') or r.get('events') or '[]')
                 events.append(dict(day=iso(),stage=r.get('stage',''),was=(prev or {}).get('stage','')))
                 r['events']=dump(events)
+    sync_projects(old,ch)
     if ch.get('stage')=='已签约' and not ch.get('agreements',old.get('agreements')):
         ch['agreements']=[dict(uid=new_id('CT'),name='签约资料待补',status='已签约')]
     if 'agreements' in ch:

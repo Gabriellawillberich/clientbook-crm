@@ -8,6 +8,39 @@ os.environ['GA_HOME']=tmp.name
 from vault import Store,VAULT,STATE,Conflict,iso,snapshot,parse,emit
 from actions import commit
 from sales import agent, private_meeting
+from meetings import meeting, location
+
+def test_projects():
+    store=Store()
+    def create(name):
+        return commit(store,dict(items=[dict(action='new',row=dict(name=name))]))['ids'][0]
+    a,b=create('商机测试甲'),create('商机测试乙')
+    def update(uid,**changes):
+        store.change([dict(id=uid,rev=store.get(uid)['rev'],changes=changes)])
+    activity=dict(uid='ACT-one',date=iso(),text='首次沟通',project='OP-one')
+    deals=[dict(uid='OP-one',name='一期扩容',stage='需求确认',source='ACT-one'),
+           dict(uid='OP-two',name='续约',stage='方案沟通')]
+    tasks=[dict(title='发送报价',activity='ACT-one',project='OP-one'),
+           dict(title='独立提醒',project='OP-one')]
+    linked=meeting(store,dict(op='link',account=a,rev=store.get(a)['rev'],text='测试原文',
+        activity='ACT-one',changes=dict(logs=[activity],deals=deals,tasks=tasks)))
+    assert '项目 一期扩容' in location(linked['id']).read_text()
+    first=store.get(a)
+    assert first['deals'][0]['source']==first['logs'][0]['uid']
+    assert first['logs'][0]['project']==first['tasks'][0]['project']=='OP-one'
+    try:update(b,logs=[activity])
+    except Conflict:pass
+    else:raise AssertionError('cross-company link accepted')
+    assert not store.get(b).get('logs')
+    update(a,logs=[dict(first['logs'][0],project='OP-two')])
+    second=store.get(a)
+    assert [t['project'] for t in second['tasks']]==['OP-two','OP-one']
+    assert not second['deals'][0]['source']
+    update(a,logs=[dict(second['logs'][0],project='')])
+    assert not store.get(a)['tasks'][0].get('project') and len(store.get(a)['deals'])==2
+    store.undo()
+    assert Store().get(a)==second
+    print('PASS follow-up projects · meeting, source, account isolation, reassign, unlink, undo')
 
 def test():
     store=Store()
@@ -90,4 +123,6 @@ def test():
     store.undo()
     assert row()==before
     print('PASS sales · signed pool, IDs, legacy Markdown, batch status, retries, stale receipts, manual, drafts, merge, private TXT, snapshots, restart')
-if __name__=='__main__':test()
+if __name__=='__main__':
+    test()
+    test_projects()

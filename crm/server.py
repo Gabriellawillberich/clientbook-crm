@@ -39,7 +39,7 @@ class Handler(BaseHTTPRequestHandler):
     if size<=0 or (path!='/api/meeting' and size>=48*1024*1024):raise ValueError('请按较小批次导入')
     d=json.loads(self.rfile.read(size))
    s=self.server.store;feed=self.server.feed
-   if not post and path=='/api/health':result=dict(app='ClientBook',ready=True,release='3.0.0',version=s.version)
+   if not post and path=='/api/health':result=dict(app='ClientBook',ready=True,release='3.1.0',version=s.version)
    elif not post and path=='/api/state':
     result=s.delta(int(q.get('v',['0'])[0]),q.get('epoch',[''])[0])
     try:result['schemaRev']=read_schema()['rev']
