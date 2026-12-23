@@ -17,9 +17,19 @@ RKEY={v:k for k,v in KEY.items()}
 LISTS={'tags','sources','aliases','review','related','oldIds'}
 BODY={'tasks':'待办','logs':'跟进','contacts':'联系人','systems':'业务系统明细','news':'企业动态','notes':'笔记'}
 TABLES={
- 'contacts':('name title phone mobile email status source notes','姓名 职位 电话 手机 邮箱 状态 来源 备注'),
+ 'contacts':('name title phone mobile email status source notes pid direct','姓名 职位 电话 手机 邮箱 状态 来源 备注 人员ID 直接联系'),
+ 'deals':('uid name kind stage amount currency due owner risk product base source events next date','编号 项目 类型 阶段 金额 币种 预计日期 关键人 障碍 产品 关联合同 来源跟进 变化记录 下次行动 行动日'),
+ 'agreements':('uid name number signed start expiry status users lines deal risk','编号 合同名称 合同号 签约日 生效日 到期日 状态 使用单位 明细 成交商机 风险'),
+ 'jobs':('uid pid company employer title start end current source verified status','编号 人员ID 企业ID 企业 职务 开始 结束 在职 来源 核实日 可信度'),
+ 'ties':('uid pid other relation confirmed intro scope verified notes','编号 介绍人 对方 关系 已核实 引荐意愿 适用事项 核实日 说明'),
+ 'signals':('uid name reason date status until','编号 机会 触发原因 日期 状态 稍后提醒'),
+ 'receipts':('uid activity target version external status confirmed by batch error account','编号 跟进ID 系统 版本 回执 结果 确认时间 经办 批次 信息 目标企业'),
  'systems':('type vendor product scope status date expiry notes','类型 厂商 产品 范围 状态 核实日期 到期日 备注'),
  'news':('date type title url verified read published origin','日期 类别 标题 链接 已核实 已读 发布日期 来源')}
+BODY.update(deals='商机',agreements='签约合同',jobs='任职经历',ties='人脉关系',signals='增购信号',receipts='登记历史')
+def is_account(uid):return bool(re.fullmatch(r'GA-[A-Za-z0-9]{1,35}|[0-9]{6,12}',uid or ''))
+LOG_KEYS='category sourcePerson sourceLabel question reply strength improve uid kind channel participants people project response outcome summary required target external status version sentVersion sentBatch externalId confirmed error meeting sourceKey createdAt updatedAt due next identity batch'.split()
+TASK_KEYS='time uid activity sourceKey project'.split()
 ALLOWED=set(KEY)|set(BODY)|{'custom'}
 BOARDKEY={'id':'id','name':'名称','mode':'类型','sections':'分区','pinned':'置顶','archived':'归档','expiry':'到期日','rule':'筛选条件','exclude':'排除ID'}
 class Conflict(ValueError): pass
@@ -48,8 +58,19 @@ def clean(a):
   elif k=='custom':out[k]={str(x):valstr(y) for x,y in v.items() if x not in ['__proto__','constructor','prototype']}
   elif k in BODY:
    if not isinstance(v,list):raise ValueError('请检查 '+BODY[k]+' 格式')
-   fields=TABLES[k][0].split() if k in TABLES else (['date','title','done'] if k=='tasks' else ['date','text'])
+   fields=TABLES[k][0].split() if k in TABLES else (['date','title','done']+TASK_KEYS if k=='tasks' else ['date','text']+LOG_KEYS)
    out[k]=[{f:(row.get(f) in (1,True,'true','是','1') if f in ['done','verified','read'] else valstr(row.get(f,''))) for f in fields} for row in v if isinstance(row,dict)]
+ for k in ['tasks','logs','contacts','deals','agreements','jobs','ties','signals','receipts']:
+  seen=set()
+  for r in out.get(k,[]):
+   key='pid' if k=='contacts' else 'uid'
+   uid=r.get(key)
+   if uid:
+    if not re.fullmatch('[A-Za-z0-9_-]{1,72}',uid) or uid in seen:raise ValueError(BODY[k]+'编号重复或无效')
+    seen.add(uid)
+   if k in ['tasks','logs','contacts']:
+    for f in (LOG_KEYS if k=='logs' else TASK_KEYS if k=='tasks' else ['pid','direct']):
+     if not r.get(f):r.pop(f,None)
  if not out.get('name'):raise ValueError('请填写抬头名称')
  return out
 def enc(v):
@@ -69,10 +90,16 @@ def rows(body,n):
   if len(parts)>n:raise ValueError('表格列数有误，请检查竖线')
   if any(parts):out.append(parts+['']*(n-len(parts)))
  return out
+def meeting_link(r):
+ return ' [['+r['meeting']+'|会议原文]]' if re.fullmatch('MT-[0-9a-f]{16}',r.get('meeting','')) else ''
+def mark(r,keys):
+ # Keep the visible Markdown list editable. Technical attributes follow the text.
+ attrs={k:r[k] for k in keys if r.get(k)}
+ return ' <!--cb '+enc(dump(attrs)).replace('--','&#45;&#45;')+' -->' if attrs else ''
 def render_body(k,v):
  if k=='notes':return v
- if k=='tasks':return '\n'.join(('- ['+('x' if r.get('done') else ' ')+'] '+(r.get('date') or '')+' '+enc(r.get('title'))).replace(']  ','] ') for r in v)
- if k=='logs':return '\n'.join('- '+(r.get('date') or '')+' '+enc(r.get('text')) for r in v)
+ if k=='tasks':return '\n'.join(('- ['+('x' if r.get('done') else ' ')+'] '+(r.get('date') or '')+' '+enc(r.get('title'))).replace(']  ','] ')+mark(r,TASK_KEYS) for r in v)
+ if k=='logs':return '\n'.join('- '+(r.get('date') or '')+' '+enc(r.get('text'))+meeting_link(r)+mark(r,LOG_KEYS) for r in v)
  keys,cols=TABLES[k];return table(cols,[[r.get(f,'') for f in keys.split()] for r in v]).rstrip()
 def read_body(k,s):
  if k=='notes':return s.strip('\n')
@@ -88,7 +115,15 @@ def read_body(k,s):
    if out:out[-1][dest]+='\n'+dec(line)
    else:out.append({dest:dec(line),'date':''})
    continue
-  obj={'date':m[2] or '',dest:dec(m[3])}
+  text,sep,attrs=m[3].rpartition(' <!--cb ')
+  obj={'date':m[2] or '',dest:dec(text if sep else m[3])}
+  if sep:
+   if not attrs.endswith(' -->'):raise ValueError('记录属性不完整')
+   extra=json.loads(dec(attrs[:-4]))
+   if not isinstance(extra,dict):raise ValueError('请检查记录属性')
+   for key in LOG_KEYS if k=='logs' else TASK_KEYS:
+    if key in extra:obj[key]=valstr(extra[key])
+  if k=='logs' and meeting_link(obj):obj[dest]=obj[dest].removesuffix(meeting_link(obj))
   if k=='tasks':obj['done']=m[1] in ('x','X')
   if obj[dest] or obj['date']:out.append(obj)
  return out
@@ -119,7 +154,7 @@ def sections(body):
 def parse(txt):
  head,body=parts(txt);o=front(head)
  uid=valstr(o.get('id'))
- if not re.fullmatch(r'(?:GA|IN|PN)-[A-Za-z0-9]{1,35}',uid):raise ValueError('编号无效或缺失')
+ if not re.fullmatch(r'[0-9]{6,12}|(?:GA|IN|PN)-[A-Za-z0-9]{1,35}',uid):raise ValueError('编号无效或缺失')
  if uid.startswith('PN-'):
   obj={k:o[v] for k,v in BOARDKEY.items() if v in o}
   obj['name']=valstr(obj.get('name'))
@@ -130,7 +165,7 @@ def parse(txt):
   obj['ids']=[];obj['places']={};obj['memos']={}
   block=body.partition('## 成员\n')[2]
   for i,g,n in rows(block,3):
-   if not i.startswith('GA-'):raise ValueError('面板成员 ID 有误')
+   if not is_account(i):raise ValueError('面板成员 ID 有误')
    obj['ids'].append(i)
    if g:obj['places'][i]=g
    if n:obj['memos'][i]=n
@@ -168,6 +203,7 @@ def emit(a,old='',changed=None):
  head=(head.rstrip()+'\n' if head.strip() else '')+''.join(k+': '+dump(v)+'\n' for k,v in attrs.items())
  for k,title in BODY.items():
   if k not in changed:continue
+  if k in ('deals','agreements','jobs','ties','signals','receipts') and not a.get(k) and title not in sections(body):continue
   frag=render_body(k,a.get(k,'' if k=='notes' else []))
   fields=sections(body)
   if title in fields:
@@ -196,6 +232,8 @@ def to_obj(path,b):
   a['id']='IN-'+rev(path.name.encode());a['sources']=['Obsidian 手记']
   obj=clean(a);obj['rawInbox']=True
  else:obj=parse(text)
+ from sales import after_disk_edit
+ after_disk_edit(obj)
  obj.update(rev=rev(b),path=str(path.relative_to(VAULT)),trash=TRASH in path.parts)
  return obj
 def snapshot():
@@ -204,7 +242,7 @@ def snapshot():
  import zipfile
  tmp=target.with_suffix('.tmp')
  with zipfile.ZipFile(tmp,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=3) as z:
-  for folder in AREAS+[META]:
+  for folder in AREAS+[META,'04-会议记录']:
    for f in (VAULT/folder).glob('*.md'):
     if f.is_file() and not f.is_symlink():z.write(safe(f),str(f.relative_to(VAULT)))
  os.replace(tmp,target)
@@ -217,13 +255,13 @@ class Store:
   self.matcher=None;self.epoch=uuid.uuid4().hex[:10]
   self.changes=[];self.broken=set()
   self.scan()
-  self.last=max([int(self.serial.read_text()) if self.serial.exists() else 0]+[int(i[3:]) for i in self.data if re.fullmatch(r'GA-\d+',i)])
+  self.last=max([int(self.serial.read_text()) if self.serial.exists() else 0]+[int(i.split('-')[-1]) for i in self.data if re.fullmatch(r'(?:GA-)?\d+',i)])
   if not self.serial.exists() or self.last>int(self.serial.read_text()):atomic(self.serial,str(self.last).encode())
   self.hist=sorted(ARCHIVE.glob('*.json.gz'))
  def uid(self):
   self.last+=1
-  while ('GA-%06d'%self.last) in self.data or ('GA-%06d'%self.last) in self.bad:self.last+=1
-  atomic(self.serial,str(self.last).encode());return 'GA-%06d'%self.last
+  while any(i in self.data or i in self.bad for i in ('GA-%06d'%self.last,'%06d'%self.last)):self.last+=1
+  atomic(self.serial,str(self.last).encode());return '%06d'%self.last
  def bump(self,ids):
   self.version+=1;self.matcher=None
   self.changes.append((self.version,tuple(ids)));self.changes=self.changes[-250:]
@@ -354,16 +392,19 @@ class Store:
      current=self.get(uid,item['rev']);src=safe(VAULT/current['path']);prev=src.read_bytes()
      if rev(prev)!=item['rev']:raise Conflict('Obsidian 中的记录已变更，请先刷新核对')
      o=dict(current)
-    if not re.fullmatch(r'(GA|IN|PN)-[A-Za-z0-9]+',uid):raise ValueError('编号不正确')
+    if not re.fullmatch(r'[0-9]{6,12}|(GA|IN|PN)-[A-Za-z0-9]+',uid):raise ValueError('编号不正确')
     allow=set(BOARDKEY)|{'ids','memos','places'} if ispanel else ALLOWED
     ch={k:v for k,v in fields.items() if k in allow and k!='id'}
     if not ispanel and 'name' in ch and o.get('name') and o['name']!=ch['name']:
      ch['aliases']=strings(list(ch.get('aliases',o.get('aliases',[])))+[o['name']])
+    if is_account(uid):
+     from sales import prepare
+     prepare(o,ch)
     o.update(ch)
     if ispanel:
      if not valstr(o.get('name')):raise ValueError('面板名称不能为空')
      o['ids']=strings(o.get('ids',[]))
-     if any(not re.fullmatch(r'GA-[A-Za-z0-9]+',s) for s in o['ids']):raise ValueError('成员编号错误')
+     if any(not is_account(s) for s in o['ids']):raise ValueError('成员编号错误')
     if src and current.get('rawInbox'):new=emit(o).encode()
     elif src and not ch:new=prev
     else:new=emit(o,prev.decode('utf-8-sig').replace('\r\n','\n'),ch if src else None).encode()
@@ -376,7 +417,7 @@ class Store:
  def match(self,rows):
   from intake import Matcher
   with self.lock:
-   if not self.matcher:self.matcher=Matcher([o for uid,o in self.data.items() if uid.startswith('GA-') and not o['trash']])
+   if not self.matcher:self.matcher=Matcher([o for uid,o in self.data.items() if is_account(uid) and not o['trash']])
    m=self.matcher
   return [{'row':r,'matches':m.match(r,limit=5)} for r in rows]
 

@@ -1,10 +1,12 @@
 from vault import *
-from intake import parse_text,parse_upload
+from intake import parse_text,parse_upload,_key
+from schema import read_schema,validate_custom
 import base64
 def preview(s,d):
+ custom={_key(f['label']):'@'+f['key'] for f in read_schema()['schema']['fields'] if f['enabled']}
  if 'row' in d:rows=[d['row']]
- elif 'filename' in d:rows=parse_upload(d['filename'],base64.b64decode(d['data'],validate=True))
- else:rows=parse_text(d.get('text',''))
+ elif 'filename' in d:rows=parse_upload(d['filename'],base64.b64decode(d['data'],validate=True),custom)
+ else:rows=parse_text(d.get('text',''),custom)
  return {'items':s.match(rows)}
 def combine(a,row,overwrite):
  x=deepcopy(a)
@@ -15,17 +17,21 @@ def combine(a,row,overwrite):
   elif k=='name':
    if v!=a['name'] and not v.startswith('未提供企业名') and not re.fullmatch(r'GA-\d+',v):
     x['aliases']=strings(x.get('aliases',[])+[v])
-  elif k=='custom':x[k]={**v,**(prev or {})}
+  elif k=='custom':
+   x[k]=dict(prev or {})
+   for key,value in v.items():
+    if value and (not x[k].get(key) or '@'+key in overwrite):x[k][key]=value
   elif k=='notes':
    if v not in (prev or ''):x[k]=((prev or '')+'\n\n'+v).strip()
   elif k in BODY:
    x[k]=list({dump(el):el for el in (prev or [])+v}.values())
   elif not prev or k in overwrite:
-   if prev and prev!=v:x['logs']=x.get('logs',[])+[dict(date=iso(),text=KEY[k]+'由「'+prev+'」更新为「'+v+'」')]
+   if prev and prev!=v:x['logs']=x.get('logs',[])+[dict(date=iso(),kind='资料维护',required='无需登记',text=KEY[k]+'由「'+prev+'」更新为「'+v+'」')]
    x[k]=v
  return {k:v for k,v in x.items() if v!=a.get(k)}
 def commit(s,d):
  with s.lock:
+  schema=read_schema()['schema']
   ops={};members=[];targets={};held=0
   def old(uid,version=None):
    a=s.get(uid,version)
@@ -39,7 +45,7 @@ def commit(s,d):
    return ops[uid]['changes']
   origin=d.get('originId')
   if origin:
-   if len(d['items'])!=1 or not d.get('originRev') or not origin.startswith(('GA-','IN-')):raise ValueError('请单独处理一份档案')
+   if len(d['items'])!=1 or not d.get('originRev') or not (is_account(origin) or origin.startswith('IN-')):raise ValueError('请单独处理一份档案')
    old(origin,d['originRev'])
   for entry in d['items']:
    act=entry['action'];t=entry.get('target')
@@ -47,7 +53,7 @@ def commit(s,d):
    if act not in ('hold','link','update','new'):raise ValueError('请确认每条记录的处理方式')
    raw=entry['row'];r={**raw}
    if origin:
-    if origin.startswith('GA-') and act!='update':raise ValueError('请选择合并目标')
+    if is_account(origin) and act!='update':raise ValueError('请选择合并目标')
     r={**s.data[origin],**raw}
    if not r.get('name'):
     if act=='hold':r['name']='未提供企业名'
@@ -57,15 +63,18 @@ def commit(s,d):
    if not origin and raw.get('id') and act!='hold':
     matches=[a['id'] for a in s.data.values() if not a['trash'] and (a['id']==raw['id'] or raw['id'] in a.get('oldIds',[]))]
     if matches and (act!='update' or t not in matches):raise ValueError('编号已存在，请更新原档案或暂存核对')
+   validate_custom(r,schema,s.data.get(origin))
    r=clean(r);r.pop('id',None);r.pop('oldIds',None);r.pop('created',None)
    if 'notes' in r:r['notes']=re.sub(r'(?m)^## ',r'### ',r['notes'])
    if not origin and not r.get('sources'):r['sources']=['手动录入']
+   if not origin:
+    for log in r.get('logs',[]):log.setdefault('kind','待归类')
    if act in ('update','link'):
-    if not t or not t.startswith('GA-') or not entry.get('rev') or t==origin:raise ValueError('请选择其他有效抬头')
+    if not t or not is_account(t) or not entry.get('rev') or t==origin:raise ValueError('请选择其他有效抬头')
     ch=old(t,entry['rev'])
    if act=='update':
     uid=t;ch.update(combine(cur(t),r,entry.get('overwrite',[])))
-    if origin and origin.startswith('GA-'):
+    if origin and is_account(origin):
      ch['oldIds']=strings(cur(t).get('oldIds',[])+[origin]+s.data[origin].get('oldIds',[]))
      for pid,p in list(s.data.items()):
       if p['trash']:continue
@@ -76,7 +85,7 @@ def commit(s,d):
         vals=dict(p[k]);v=vals.pop(origin,'')
         if v:vals.setdefault(t,v)
         pc[k]=vals
-      if pid.startswith('GA-') and (origin in p.get('related',[]) or pid==t):
+      if is_account(pid) and (origin in p.get('related',[]) or pid==t):
        old(pid)['related']=strings([t if i==origin else i for i in cur(pid).get('related',[]) if i!=pid and not (pid==t and i==origin)])
    else:
     if act=='hold' and origin:raise ValueError('记录已暂存')

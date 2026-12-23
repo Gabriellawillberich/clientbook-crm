@@ -540,7 +540,7 @@ def build(root):
             orphan_groups.setdefault((r["hold"],r["name"] or i), []).append(r)
         else:
             groups.setdefault(k, []).append(r)
-    accounts = [merge_rows(group, stats, f"GA-{i:06d}") for i,group in enumerate(groups.values(),1)]
+    accounts = [merge_rows(group, stats, f"{i:06d}") for i,group in enumerate(groups.values(),1)]
     unmatched = [merge_rows(group, stats, "") for group in orphan_groups.values()]
     suppress_conflicts(accounts, unmatched, stats)
     for source in SOURCES:
