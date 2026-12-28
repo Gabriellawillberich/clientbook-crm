@@ -12,13 +12,13 @@ STATE=HOME/'.ga-local'
 ARCHIVE=STATE/'history'
 ACCS,BOARDS,INBOX,TRASH,META='01-企业','02-面板','00-待关联','90-回收站','03-管理'
 AREAS=[ACCS,BOARDS,INBOX,TRASH]
-KEY={'id':'id','name':'名称','legal':'工商全称','aliases':'aliases','brand':'品牌','website':'官网','industry':'行业','city':'城市','address':'办公地址','hq':'总部地址','registered':'注册地址','factory':'工厂地址','headcount':'企业人数','scope':'人数口径','asof':'人数日期','im':'IM','hr':'人事系统','ats':'招聘系统','pay':'薪酬系统','oa':'OA','rival':'竞品公司','rivalStatus':'竞品状态','renew':'合同到期','other':'其他系统','stage':'跟进阶段','priority':'优先级','tags':'共性','sources':'来源','review':'待核','related':'关联ID','state':'客户状态','resume':'恢复日期','oldIds':'历史ID','checkAt':'动态检查','successAt':'动态成功','created':'建档日期'}
+KEY={'id':'id','name':'名称','legal':'工商全称','aliases':'aliases','brand':'品牌','website':'官网','industry':'行业','city':'城市','address':'办公地址','hq':'总部地址','registered':'注册地址','factory':'工厂地址','headcount':'企业人数','scope':'人数口径','asof':'人数日期','im':'IM','hr':'人事系统','ats':'招聘系统','pay':'薪酬系统','oa':'OA','rival':'竞品公司','rivalStatus':'竞品状态','renew':'合同到期','other':'其他系统','stage':'跟进阶段','priority':'优先级','tags':'共性','sources':'来源','review':'待核','related':'关联ID','state':'客户状态','resume':'恢复日期','oldIds':'历史ID','checkAt':'动态检查','successAt':'动态成功','created':'建档日期','signedRefs':'签约归档','signedYear':'签约年度'}
 RKEY={v:k for k,v in KEY.items()}
-LISTS={'tags','sources','aliases','review','related','oldIds'}
+LISTS={'tags','sources','aliases','review','related','oldIds','signedRefs'}
 BODY={'tasks':'待办','logs':'跟进','contacts':'联系人','systems':'业务系统明细','news':'企业动态','notes':'笔记'}
 TABLES={
- 'contacts':('name title phone mobile email status source notes pid direct','姓名 职位 电话 手机 邮箱 状态 来源 备注 人员ID 直接联系'),
- 'deals':('uid name kind stage amount currency due owner risk product base source events next date','编号 项目 类型 阶段 金额 币种 预计日期 关键人 障碍 产品 关联合同 来源跟进 变化记录 下次行动 行动日'),
+ 'contacts':('name title phone mobile email status source notes pid direct origin','姓名 职位 电话 手机 邮箱 状态 来源 备注 人员ID 直接联系 记录归属'),
+ 'deals':('uid name kind stage amount currency due owner risk product base source events next date quotes','编号 项目 类型 阶段 金额 币种 预计日期 关键人 障碍 产品 关联合同 来源跟进 变化记录 下次行动 行动日 多年报价'),
  'agreements':('uid name number signed start expiry status users lines deal risk','编号 合同名称 合同号 签约日 生效日 到期日 状态 使用单位 明细 成交商机 风险'),
  'jobs':('uid pid company employer title start end current source verified status','编号 人员ID 企业ID 企业 职务 开始 结束 在职 来源 核实日 可信度'),
  'ties':('uid pid other relation confirmed intro scope verified notes','编号 介绍人 对方 关系 已核实 引荐意愿 适用事项 核实日 说明'),
@@ -28,8 +28,8 @@ TABLES={
  'news':('date type title url verified read published origin','日期 类别 标题 链接 已核实 已读 发布日期 来源')}
 BODY.update(deals='商机',agreements='签约合同',jobs='任职经历',ties='人脉关系',signals='增购信号',receipts='登记历史')
 def is_account(uid):return bool(re.fullmatch(r'GA-[A-Za-z0-9]{1,35}|[0-9]{6,12}',uid or ''))
-LOG_KEYS='category sourcePerson sourceLabel question reply strength improve uid kind channel participants people project response outcome summary required target external status version sentVersion sentBatch externalId confirmed error meeting sourceKey createdAt updatedAt due next identity batch'.split()
-TASK_KEYS='time uid activity sourceKey project'.split()
+LOG_KEYS='category sourcePerson sourceLabel question reply strength improve uid kind channel participants people project response outcome summary required target external status version sentVersion sentBatch externalId confirmed error meeting sourceKey createdAt updatedAt due next identity batch origin bdWait'.split()
+TASK_KEYS='time uid activity sourceKey project origin'.split()
 ALLOWED=set(KEY)|set(BODY)|{'custom'}
 BOARDKEY={'id':'id','name':'名称','mode':'类型','sections':'分区','pinned':'置顶','archived':'归档','expiry':'到期日','rule':'筛选条件','exclude':'排除ID'}
 class Conflict(ValueError): pass
@@ -69,7 +69,7 @@ def clean(a):
     if not re.fullmatch('[A-Za-z0-9_-]{1,72}',uid) or uid in seen:raise ValueError(BODY[k]+'编号重复或无效')
     seen.add(uid)
    if k in ['tasks','logs','contacts']:
-    for f in (LOG_KEYS if k=='logs' else TASK_KEYS if k=='tasks' else ['pid','direct']):
+    for f in (LOG_KEYS if k=='logs' else TASK_KEYS if k=='tasks' else ['pid','direct','origin']):
      if not r.get(f):r.pop(f,None)
  if not out.get('name'):raise ValueError('请填写抬头名称')
  return out
@@ -254,6 +254,11 @@ class Store:
   self.version=0;self.data={};self.errors={};self.bad=set();self.files={};self.serial=STATE/'sequence'
   self.matcher=None;self.epoch=uuid.uuid4().hex[:10]
   self.changes=[];self.broken=set()
+  self.order_path=STATE/'activity-order.json'
+  try:
+   self.order=json.loads(self.order_path.read_text())
+   if not isinstance(self.order,dict):self.order={}
+  except (OSError,ValueError):self.order={}
   self.scan()
   self.last=max([int(self.serial.read_text()) if self.serial.exists() else 0]+[int(i.split('-')[-1]) for i in self.data if re.fullmatch(r'(?:GA-)?\d+',i)])
   if not self.serial.exists() or self.last>int(self.serial.read_text()):atomic(self.serial,str(self.last).encode())
@@ -316,18 +321,35 @@ class Store:
     self.scan()
     if not (STATE/('快照-'+iso()+'.zip')).exists():snapshot()
    except Exception as e:print('监测稍后重试',type(e).__name__,flush=True)
+ def modified_us(self,a):
+  # File writes in the CRM and Obsidian share the same clock. News refreshes
+  # and undo are exceptions, keyed to a specific file revision and timestamp.
+  stamp=self.files[VAULT/a['path']][0][0]
+  entry=self.order.get(a['id'])
+  if isinstance(entry,list) and len(entry)==3 and entry[:2]==[a['rev'],stamp] and isinstance(entry[2],int):return entry[2]
+  return stamp//1000
+ def keep_order(self,previous):
+  if not previous:return
+  for uid,us in previous.items():
+   a=self.data.get(uid)
+   if a and is_account(uid) and us:
+    self.order[uid]=[a['rev'],self.files[VAULT/a['path']][0][0],us]
+  try:atomic(self.order_path,dump(self.order).encode())
+  except OSError:print('排序时间仅本次生效',flush=True)
+ def client_row(self,a):
+  return dict(a,modifiedUs=self.modified_us(a)) if is_account(a['id']) else a
  def delta(self,after=0,epoch=''):
   with self.lock:
    full=epoch!=self.epoch or not after or (self.changes and after<self.changes[0][0]-1)
    ids=self.data.keys() if full else {i for v,keys in self.changes if v>after for i in keys}
-   return dict(epoch=self.epoch,version=self.version,full=bool(full),records=[self.data[i] for i in ids if i in self.data],removed=[i for i in ids if i not in self.data],errors=self.errors,missing=sorted(self.broken),canUndo=bool(self.hist))
+   return dict(epoch=self.epoch,version=self.version,full=bool(full),records=[self.client_row(self.data[i]) for i in ids if i in self.data],removed=[i for i in ids if i not in self.data],errors=self.errors,missing=sorted(self.broken),canUndo=bool(self.hist))
  def update_cache(self,src,dest,b):
   if src:self.files.pop(src,None)
   if dest:
    obj=to_obj(dest,b);st=dest.stat()
    self.files[dest]=((st.st_mtime_ns,st.st_size,st.st_ino),obj,None)
    self.data[obj['id']]=obj
- def apply(self,ops,history=True):
+ def apply(self,ops,history=True,restore_order=None):
   # An operation carries the exact before-image for rollback and external edit checks.
   if not ops:return []
   pending=STATE/'pending.json.gz'
@@ -338,7 +360,8 @@ class Store:
    if src and safe(src).read_bytes()!=prev:raise Conflict('Obsidian 已修改了这份笔记，请先刷新核对')
    if dest and safe(dest)!=src and dest.exists():raise Conflict('目标文件已存在，已停止写入')
    if dest and to_obj(dest,new)['id']!=uid:raise Conflict('编号不一致')
-   undo.append([uid,str(src.relative_to(VAULT)) if src else '',prev.decode('utf8'),str(dest.relative_to(VAULT)) if dest else '',rev(new)])
+   prior_time=self.modified_us(self.data[uid]) if src and is_account(uid) else None
+   undo.append([uid,str(src.relative_to(VAULT)) if src else '',prev.decode('utf8'),str(dest.relative_to(VAULT)) if dest else '',rev(new),prior_time])
   atomic(pending,gzip.compress(dump(undo).encode(),compresslevel=2))
   try:
    for uid,src,prev,dest,new in ops:
@@ -356,28 +379,31 @@ class Store:
     if dest and dest!=src:dest.unlink()
     self.update_cache(dest,src,prev)
     if not src:self.data.pop(uid,None)
+   self.keep_order({row[0]:row[5] for row in undo if row[5]})
    pending.unlink();raise
   if history:
    pending.replace(path);self.hist.append(path)
   else:pending.unlink()
+  self.keep_order(restore_order)
   self.bump(ids)
   return [self.data[i] for i in ids if i in self.data]
  def undo(self):
   with self.lock:
    if not self.hist:raise ValueError('暂无可撤销的网页操作')
-   p=self.hist[-1];ops=[]
-   for uid,old,pre,current,expected in json.loads(gzip.decompress(p.read_bytes())):
+   p=self.hist[-1];ops=[];restore={}
+   for uid,old,pre,current,expected,*times in json.loads(gzip.decompress(p.read_bytes())):
+    if times and times[0]:restore[uid]=times[0]
     src=safe(VAULT/current) if current else None
     dest=safe(VAULT/old) if old else None
     b=src.read_bytes() if src else b''
     if rev(b)!=expected:raise Conflict('此记录已被再次修改，保留新内容，未撤销')
     ops.append((uid,src,b,dest,pre.encode()))
-   self.apply(ops,False)
+   self.apply(ops,False,restore)
    p.rename(p.with_suffix('.undone'));self.hist.pop()
    return {'count':len(ops)}
  def change(self,items,history=True):
   with self.lock:
-   ops=[];seen=set()
+   ops=[];seen=set();preserve={}
    for item in items:
     uid=item['id']
     if uid in seen:raise ValueError('重复操作同一条记录')
@@ -399,6 +425,8 @@ class Store:
      ch['aliases']=strings(list(ch.get('aliases',o.get('aliases',[])))+[o['name']])
     if is_account(uid):
      from sales import prepare
+     if current and 'checkAt' in ch and set(ch)<={'checkAt','successAt','news'}:
+      preserve[uid]=self.modified_us(current)
      prepare(o,ch)
     o.update(ch)
     if ispanel:
@@ -411,7 +439,7 @@ class Store:
     trash=bool(item.get('trash',o.get('trash',False)))
     dest=calcfile(o,trash) if not src or trash!=o.get('trash') else src
     ops.append((uid,src,prev,dest,new))
-   return self.apply(ops,history)
+   return self.apply(ops,history,preserve)
  def create(self,fields,inbox=False):
   return {'id':('IN-'+uuid.uuid4().hex[:12] if inbox else self.uid()),'changes':fields,'new':True}
  def match(self,rows):

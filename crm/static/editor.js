@@ -8,12 +8,12 @@ const model={
  systems:['业务系统明细',{type:'类型',vendor:'厂商',product:'产品',scope:'适用范围',status:'使用状态',date:'核实日期',expiry:'到期日期',notes:'备注'}],
  news:['业务动态',{date:'日期',type:'事件类型',title:'事件摘要',url:'原文链接',origin:'公开来源',published:'发布日期',verified:'已核实',read:'已读'}]
 };
-function record(k,r={},account){
- return '<div class="record" data-origin="'+E(JSON.stringify(r))+'"><div class="grid">'+Object.entries(model[k][1]).map(([key,title])=>{
+function record(k,r={},account,index){
+ return '<div class="record" data-origin="'+E(JSON.stringify(r))+'">'+(personal(r)?'':'<small class="muted">初始导入 · 不计入个人统计</small>')+'<div class="grid">'+Object.entries(model[k][1]).map(([key,title])=>{
  if(['done','verified','read'].includes(key))return checkbox(key,title,r[key]);
  if(key==='text'||key==='notes')return '<label class="field full">'+title+'<textarea rows="2" data-f="'+key+'">'+E(r[key])+'</textarea></label>';
  return field(key,r[key],title,null,key==='date'?'YYYY-MM-DD':'').replace('<input ',(key==='date'&&k!=='logs'||key==='published'?'<input type="date" ':'<input ')).replace('data-f="status"','data-f="status" list="crmstatus"')
- }).join('')+(k==='logs'?Sales.inline(r)+(account?Sales.projectChoice(account,r.project):''):'')+'</div><div class="line"><button class="link drop push">移除此条</button></div></div>'
+ }).join('')+(k==='logs'?Sales.inline(r)+(account?Sales.projectChoice(account,r.project):''):'')+'</div><div class="line">'+(k==='logs'&&account&&Sales.isMeeting(r)?Sales.activityLinks(account,r,index):'')+'<button class="link drop push">移除此条</button></div></div>'
 }
 function setupRecords(el){
  el.addEventListener('click',e=>{
@@ -23,7 +23,7 @@ function setupRecords(el){
  })
 }
 function records(el,k){return $$('[data-list="'+k+'"] .record',el).map(x=>({...JSON.parse(x.dataset.origin||'{}'),...vals(x)})).filter(r=>Object.entries(r).some(([key,v])=>!['done','date','status','source','verified','read'].includes(key)&&v))}
-function listEditor(k,arr,account){return '<div class="between gap"><h3>'+model[k][0]+' · '+A(arr).length+'</h3>'+(account?'':'<button class="tint" data-add="'+k+'">＋ 新增</button>')+'</div><div data-list="'+k+'">'+A(arr).map(r=>record(k,r,account)).join('')+'</div>'}
+function listEditor(k,arr,account){return '<div class="between gap"><h3>'+model[k][0]+' · '+A(arr).length+'</h3>'+(account?'':'<button class="tint" data-add="'+k+'">＋ 新增</button>')+'</div><div data-list="'+k+'">'+A(arr).map((r,i)=>record(k,r,account,i)).join('')+'</div>'}
 function openCard(id,start='资料'){
  const a=get(id);if(!a)return toast('请先选择一条记录');
  if(a.trash)return trashIt([a],false);
@@ -36,13 +36,13 @@ function openCard(id,start='资料'){
  '资料':'<div class="grid" id="basic">'+fields(keys,{...a,related:A(a.related).map(displayId)})+customFields(a)+'</div><div class="muted gap">别名、标签、来源及关联 ID 可用顿号分隔。核对完毕后可清空待核事项。</div><label class="field">笔记<textarea rows="6" id="memoText">'+E(a.notes)+'</textarea></label>',
  '跟进':Sales.quick(a)+listEditor('logs',a.logs,a)+listEditor('tasks',a.tasks),
  [viewLabel('业务系统')]:'<div class="grid chunk" id="sys">'+fields(systems,a)+'</div>'+listEditor('systems',a.systems),
- '联系人':Sales.btn('network:'+a.id,'任职经历与引荐路径','tint')+listEditor('contacts',a.contacts),
+ '联系人':Sales.btn('network:'+a.id,'任职经历与引荐路径','tint')+'<div class="company-candidates"></div>'+listEditor('contacts',a.contacts),
  '企业动态':listEditor('news',a.news),
  '项目与人脉':Sales.card(a),
  '关联与面板':'<h3 class="gap">所在面板</h3><div class="line chunk">'+membership(id).map(p=>'<span class="pill">'+E(p.name)+' · '+E(val(a,'section',p))+'</span>').join('')+'<button id="manageJoin" class="flat">调整归属</button></div><h3 class="gap">相关企业</h3><div class="block">'+companies.filter(b=>b.id!==a.id&&(a.related?.includes(b.id)||b.related?.includes(id)||a.brand&&b.brand===a.brand)).map(b=>'<button data-related="'+b.id+'">'+E(b.name)+' · '+E(displayId(b.id))+'</button>').join('')+'<small>共享品牌或关联 ID 的企业会显示在这里。历史编号 '+E(A(a.oldIds).map(displayId).join('、')||'无')+'</small></div><button class="tint" id="lookup">查找相似企业并合并</button>'
  };
  let el=modal(a.name,'<div class="between"><div class="line"><strong>'+E(displayId(a.id))+'</strong><span class="muted">'+E(str(a.sources))+'</span></div><a href="'+E(url)+'">用 Obsidian 打开 ↗</a></div><nav>'+Object.keys(panes).map(k=>'<button data-tab="'+k+'">'+k+(k==='联系人'?' '+A(a.contacts).length:'')+'</button>').join('')+'</nav>'+Object.entries(panes).map(([k,h])=>'<div class="tabPane" data-pane="'+k+'">'+h+'</div>').join('')+'<datalist id="crmstatus">'+options(['正常','已核实','待核实','已回复','停联','已离职','疑似退信','归属待核','退订'])+'</datalist>'+bottom('保存档案','<button id="delCard" class="danger">删除</button><span class="push"></span>'),900);
- function tab(k){$$('[data-pane]',el).forEach(x=>x.hidden=x.dataset.pane!==k);$$('[data-tab]',el).forEach(x=>x.className=x.dataset.tab===k?'active':'flat')}
+ function tab(k){if(k==='联系人')Sales.companyCandidates(el,a);$$('[data-pane]',el).forEach(x=>x.hidden=x.dataset.pane!==k);$$('[data-tab]',el).forEach(x=>x.className=x.dataset.tab===k?'active':'flat')}
  tab(start);setupRecords(el);
  function leave(){return !dirty||confirm('离开档案会放弃未保存的编辑，继续吗？')}
  el.onclick=e=>{if(e.target.dataset.tab)tab(e.target.dataset.tab);if(e.target.dataset.related&&leave())openCard(e.target.dataset.related)};

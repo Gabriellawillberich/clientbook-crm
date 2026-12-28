@@ -30,7 +30,7 @@ class Handler(BaseHTTPRequestHandler):
    return self.sendit(403,{'error':'请从本机看板访问'})
   try:
    u=urlsplit(self.path);path=u.path;q=parse_qs(u.query)
-   if not post and path in ('/','/index.html','/app.js','/style.css','/extras.js','/extras.css','/editor.js','/print.js','/intake.js','/settings.js','/grid.js','/workspace.css','/sales.js','/reports.js','/relations.js','/sales.css','/handoff.js'):
+   if not post and path in ('/','/index.html','/app.js','/style.css','/extras.js','/extras.css','/editor.js','/print.js','/intake.js','/settings.js','/grid.js','/workspace.css','/sales.js','/reports.js','/relations.js','/sales.css','/handoff.js','/speakers.js','/bd.js','/bd.css'):
     f=STATIC/(path[1:] or 'index.html')
     if f.is_file():return self.sendit(200,f.read_bytes(),mimetypes.guess_type(f.name)[0]+'; charset=utf-8')
    d={}
@@ -39,7 +39,7 @@ class Handler(BaseHTTPRequestHandler):
     if size<=0 or (path!='/api/meeting' and size>=48*1024*1024):raise ValueError('请按较小批次导入')
     d=json.loads(self.rfile.read(size))
    s=self.server.store;feed=self.server.feed
-   if not post and path=='/api/health':result=dict(app='ClientBook',ready=True,release='3.1.0',version=s.version)
+   if not post and path=='/api/health':result=dict(app='ClientBook',ready=True,release='3.2.0',version=s.version)
    elif not post and path=='/api/state':
     result=s.delta(int(q.get('v',['0'])[0]),q.get('epoch',[''])[0])
     try:result['schemaRev']=read_schema()['rev']
