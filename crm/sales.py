@@ -4,6 +4,7 @@ import json
 import re
 import uuid
 from copy import deepcopy
+from functools import lru_cache
 from vault import is_account, STATE, atomic, Conflict, dump, iso, valstr
 
 def new_id(prefix):
@@ -64,6 +65,26 @@ def sync_projects(old,ch):
                 ch['deals']=deepcopy(deals)
             ch['deals'][i]['source']=''
 
+def validate_quotes(raw):
+    if not raw:
+        return
+    try:
+        options=json.loads(raw)
+        assert_valid=isinstance(options,list) and len(options)<=30
+        if not assert_valid: raise ValueError()
+        years=set()
+        for option in options:
+            if not isinstance(option,dict): raise ValueError()
+            term=str(option.get('years',''))
+            if not re.fullmatch(r'[1-9][0-9]?',term) or term in years: raise ValueError()
+            years.add(term)
+            for key in ('amount','arr'):
+                if key=='arr' and option.get(key) in ('',None): continue
+                if not re.fullmatch(r'[0-9]{1,13}(?:\.[0-9]{1,2})?',str(option.get(key,''))):
+                    raise ValueError()
+    except (TypeError, ValueError):
+        raise ValueError('请核对报价。年限须为不重复的正整数，总价和 ARR 按元填写，最多两位小数。')
+
 def prepare(old,ch):
     """Called within Store.change. Never rewrite untouched company notes."""
     for key,prefix in [('logs','ACT'),('tasks','TSK'),('contacts','PER'),('deals','OP'),
@@ -77,6 +98,8 @@ def prepare(old,ch):
             if not r.get(idkey):
                 r[idkey]=new_id(prefix)
             prev=before.get(r[idkey])
+            if prev and prev.get('origin')=='seed':
+                r['origin']='seed'
             if key=='logs':
                 if not r.get('text','').strip():
                     raise ValueError('请填写沟通内容')
@@ -90,6 +113,8 @@ def prepare(old,ch):
                 r.setdefault('required','未判断' if r['kind']=='待归类' else '无需登记')
                 r.setdefault('createdAt',now())
                 if r!=prev:r['updatedAt']=now()
+            if key=='deals':
+                validate_quotes(r.get('quotes'))
             if key=='deals' and (prev or {}).get('stage')!=r.get('stage'):
                 events=json.loads((prev or {}).get('events') or r.get('events') or '[]')
                 events.append(dict(day=iso(),stage=r.get('stage',''),was=(prev or {}).get('stage','')))
@@ -106,7 +131,41 @@ def prepare(old,ch):
             if row.get('start') and row.get('expiry') and row['start']>row['expiry']:
                 raise ValueError('合同到期日不能早于生效日')
 
+# Origin is derived at load time. Persist a marker only on later edits of that section.
+# This keeps the initial vault intact and keeps later activity on an old account visible.
+_ORIGIN_KEYS={'logs':('date','text'),'tasks':('date','title'),
+              'contacts':('source','name','phone','mobile','email')}
+
+def _signature(kind,row):
+    return tuple(valstr(row.get(k)).strip() for k in _ORIGIN_KEYS[kind])
+
+@lru_cache(maxsize=2)
+def initial_index(path):
+    if not path.exists():
+        return {}
+    data=json.loads(path.read_text(encoding='utf-8'))
+    result={}
+    for items,inbox in ((data['accounts'],False),(data['unmatched'],True)):
+        for n,company in enumerate(items,1):
+            key='IN-%06d'%n if inbox else company['id']
+            result[key]={k:{_signature(k,row) for row in company.get(k,[])}
+                         for k in _ORIGIN_KEYS if company.get(k)}
+    return result
+
+def label_initial(record):
+    if record['id'].startswith('PN-'):
+        return
+    index=initial_index(STATE/'initial-source.json')
+    for account in [record['id']]+record.get('oldIds',[]):
+        for kind,keys in index.get(account,{}).items():
+            for row in record.get(kind,[]):
+                if row.get('origin') or row.get('sourceKey') or row.get('activity'):
+                    continue
+                if _signature(kind,row) in keys:
+                    row['origin']='seed'
+
 def after_disk_edit(record):
+    label_initial(record)
     # Edited directly in Obsidian after an export. A stale acknowledgement
     # must not mark a different summary as registered.
     for r in record.get('logs',[]):
