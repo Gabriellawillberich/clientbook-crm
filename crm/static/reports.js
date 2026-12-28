@@ -10,6 +10,16 @@
  }
  const hasProgress=r=>split(r.outcome||'').some(x=>!['暂缓','无进展'].includes(x));
  const by=(items,fn)=>{let m=new Map();for(let x of items){let k=fn(x);if(!m.has(k))m.set(k,[]);m.get(k).push(x)}return m};
+ // Report chronology uses the recorded event, never the date of the last edit.
+ function eventKey(r){
+  if(!dayValid(r.date))return '';
+  const date=r.date.slice(0,10),added=r.createdAt||'';
+  const time=r.date.slice(11)||(added.startsWith(date)?added.slice(11,19):'');
+  return date+' '+time
+ }
+ const newest=(x,y)=>eventKey(y.r).localeCompare(eventKey(x.r))||
+  (y.r.createdAt||'').localeCompare(x.r.createdAt||'')||y.i-x.i;
+ S.newest=newest;
  function report(f){
   let raw=[],review=[],contracts=[],all=[],total=new Map(),signers=new Set();
   const inRange=d=>dayValid(d)&&d.slice(0,10)>=f.from&&d.slice(0,10)<=f.to;
@@ -18,6 +28,7 @@
    if(f.panel&&!panelIndex.get(f.panel)?.has(a.id)||!choose('industry',a.industry))continue;
    const projects=A(a.deals);
    for(let [i,r] of A(a.logs).entries()){
+    if(!personal(r))continue;
     const d=projects.find(d=>d.uid===r.project);
     if(!match(a.name,a.id,r.text,d?.name,d?.product,r.participants)||!choose('channel',r.channel)||!choose('type',d?.kind)||!choose('project',d?.uid))continue;
     let x={a,r,i,d,key:a.id+':'+(r.uid||i)};
@@ -38,29 +49,37 @@
     }
    }
   }
-  raw.sort((x,y)=>x.r.date.localeCompare(y.r.date));
+  raw.sort(newest);
+  review.sort(newest);
+  contracts.sort((x,y)=>y.c.signed.localeCompare(x.c.signed));
   let used=raw.filter(x=>!excluded.has(x.key)),sales=used.filter(x=>x.r.kind==='对客沟通');
   const size=arr=>new Set(arr.map(x=>x.a.id)).size;
-  const reach=size(sales),answered=size(sales.filter(x=>x.r.response==='有回应'));
+  const reach=size(sales),known=size(sales.filter(x=>S.knownResponse(x.r))),answered=size(sales.filter(x=>x.r.response==='有回应'));
   const groups=by(sales,x=>x.a.id+'|'+(x.d?.uid||''));
   let progress=0,net=0;
   const projects=[];
   for(let rows of groups.values()){
-   let {a,d}=rows[0],last=rows.at(-1).r;
+   let {a,d}=rows[0];
    const positive=rows.some(x=>hasProgress(x.r));
-   const paused=rows.filter(x=>x.r.outcome&&x.r.outcome!=='无进展').at(-1)?.r.outcome.includes('暂缓');
+   const paused=rows.find(x=>x.r.outcome&&x.r.outcome!=='无进展')?.r.outcome.includes('暂缓');
    if(d&&positive){progress++;if(!paused)net++}
-   const prior=all.filter(x=>x.a===a&&x.d===d&&x.r.date.slice(0,10)<f.from&&x.r.outcome).sort((x,y)=>x.r.date.localeCompare(y.r.date)).at(-1)?.r;
+   const prior=all.filter(x=>x.a===a&&x.d===d&&x.r.date.slice(0,10)<f.from&&x.r.outcome).sort(newest)[0]?.r;
    const results=uniq(rows.flatMap(x=>split(x.r.outcome||'')));
    const summary=uniq(rows.map(x=>x.r.summary||x.r.text)).join('。');
    projects.push({rows,name:a.name+(d?' · '+d.name:''),text:[prior?'上期最近记录为'+prior.outcome:'首次记录或前期信息不足',summary,
     results.length?'本期变化为'+results.join('、'):'暂无明确推进结果',paused?'项目暂缓':rows.map(S.taskText).filter(Boolean).join('；')||'后续安排待确认'].join('。')})
   }
-  const rate=reach?Math.round(answered*1000/reach)/10+'%':'暂无样本';
+  const rate=known?Math.round(answered*1000/known)/10+'%':reach?'待确认':'暂无样本';
   const amount=[...total].map(([k,v])=>k+' '+(v/100).toLocaleString('zh-CN')).join('，');
   const bulk=used.filter(x=>x.r.kind==='批量触达');
-  const headline='对客沟通 '+sales.length+' 次，涉及 '+reach+' 家企业，'+answered+' 家有回应，回应率 '+rate+'。'+progress+' 个项目取得进展，其中 '+net+' 个在期末仍有推进。';
-  const signed='本期签约 '+signers.size+' 家，共 '+contracts.length+' 份合同。'+amount;
+  const headline='个人对客沟通 '+sales.length+' 次，涉及 '+reach+' 家企业。'+(known?'回应率 '+rate+'（'+answered+' / '+known+' 家已标记企业）。':'暂无明确回应样本。')+(progress?progress+' 个项目取得进展，其中 '+net+' 个在期末仍有推进。':'暂无已标记的项目进展。');
+  const undated=companies.filter(a=>a.signedYear&&!A(a.agreements).some(c=>dayValid(c.signed))&&a.signedYear>=f.from.slice(0,4)&&a.signedYear<=f.to.slice(0,4)&&(!f.panel||panelIndex.get(f.panel)?.has(a.id))&&choose('industry',a.industry)&&match(a.name,a.id)&&(!f.project||f.project==='全部')&&(!f.type||f.type==='全部'||f.type==='新签'));
+  undated.sort((x,y)=>y.signedYear.localeCompare(x.signedYear));
+  const annual=f.from.endsWith('-01-01')&&f.from.slice(0,4)===f.to.slice(0,4)&&(f.to===today()||f.to.endsWith('-12-31'));
+  const signed=annual&&undated.length?
+   '本年签约 '+(signers.size+undated.length)+' 家，其中 '+undated.length+' 家仅确认年度，具体日期及金额待补。'+amount:
+   (contracts.length?'按实际签约日统计 '+signers.size+' 家，'+contracts.length+' 份合同。'+amount:'本期暂无已填签约日的合同。')+
+   (undated.length?' 另有 '+undated.length+' 家已确认年度签约，未分摊到月度。':'');
   const body=[headline,...(f.channel&&f.channel!=='全部'?[]:[signed]),...(bulk.length?['批量触达 '+bulk.length+' 次，覆盖 '+size(bulk)+' 家。']:[])];
   if(f.style==='日报')body.push(...sales.map(({a,d,r})=>[r.date,a.name,d?.name,r.channel,r.summary||r.text,r.outcome,S.taskText({a,r})].filter(Boolean).join(' · ')));
   else body.push(...projects.map(x=>x.name+'｜'+x.text));
@@ -72,17 +91,18 @@
    const first=xs[0].r,start=Date.parse(first.date.slice(0,10));
    if(inRange(first.date)&&Date.parse(f.to<today()?f.to:today())-start>=7*86400000){
     const c=uniq(xs.filter(x=>x.r.date.slice(0,10)===first.date.slice(0,10)).map(x=>x.r.channel));
-    samples.push({channel:c.length>1?'混合':first.channel||'未标记',ok:xs.some(x=>x.r.response==='有回应'&&Date.parse(x.r.date.slice(0,10))-start<=7*86400000)})
+    const marked=xs.filter(x=>S.knownResponse(x.r)&&Date.parse(x.r.date.slice(0,10))-start<=7*86400000);
+    if(marked.length)samples.push({channel:c.length>1?'混合':first.channel||'未标记',ok:marked.some(x=>x.r.response==='有回应')})
    }
    for(let set of by(xs.filter(x=>Date.parse(f.to)-Date.parse(x.r.date.slice(0,10))<30*86400000),x=>x.r.project).values()){
     if(set.length>=3&&!set.some(x=>hasProgress(x.r)||x.r.outcome?.includes('暂缓'))&&set.some(x=>inRange(x.r.date)))stalled.push(set[0].a.name+' '+(set[0].d?.name||'')+' · '+set.length+' 次')
    }
   }
-  const counts=[['对客沟通',sales.length,'对客'],['触达企业',reach,'对客'],['回应率',rate,'回应'],['有进展项目',progress,'进展'],['批量触达',bulk.length,'批量触达'],['关联待办',sales.reduce((n,x)=>n+S.tasksFor(x).length,0),'待办']];
+  const counts=[['对客沟通',sales.length,'对客'],['触达企业',reach,'对客'],['回应率 · 已标记 '+known+' 家',rate,'回应'],['有进展项目',progress||'未标记','进展'],['批量触达',bulk.length,'批量触达'],['关联待办',sales.reduce((n,x)=>n+S.tasksFor(x).length,0),'待办']];
   const insights=[...reasons].map(([k,xs])=>k+' '+xs.length+' 次').join('，')||'尚无已确认进展';
-  const ratio=(source,key)=>[...by(source,key)].map(([k,xs])=>k+' '+size(xs.filter(x=>x.r.response==='有回应'))+'/'+size(xs)).join('，')||'暂无样本';
-  const channels=[...by(samples,x=>x.channel)].map(([k,xs])=>k+' '+xs.filter(x=>x.ok).length+'/'+xs.length).join('，')||'暂无完整 7 天样本';
-  return {counts,raw,review,projects,contracts,used,sales,body,signed,insights,channels,stalled,industry:ratio(sales,x=>x.a.industry||'行业待补')}
+  const ratio=(source,key)=>[...by(source,key)].map(([k,xs])=>k+' '+(xs.some(x=>S.knownResponse(x.r))?size(xs.filter(x=>x.r.response==='有回应'))+'/'+size(xs.filter(x=>S.knownResponse(x.r))):'待确认')).join('，')||'暂无样本';
+  const channels=[...by(samples,x=>x.channel)].map(([k,xs])=>k+' '+xs.filter(x=>x.ok).length+'/'+xs.length).join('，')||'暂无已标记且满 7 天的样本';
+  return {counts,raw,review,projects,contracts,undated:f.channel&&f.channel!=='全部'?[]:undated,used,sales,body,signed,insights,channels,stalled,industry:ratio(sales,x=>x.a.industry||'行业待补')}
  }
  function doc(f,r){return [f.style+'  /  '+f.from+' 至 '+f.to,...r.body].join('\n\n')}
  function sheets(text){
@@ -118,17 +138,17 @@
   };
   if(!dayValid(f.from)||!dayValid(f.to)||f.from>f.to){root.textContent='请检查起止日期';return}
   const r=report(f);
-  const shown=({对客:x=>x.r.kind==='对客沟通',回应:x=>x.r.kind==='对客沟通'&&x.r.response==='有回应',进展:x=>x.d&&hasProgress(x.r)&&x.r.kind==='对客沟通',待办:x=>x.r.kind==='对客沟通'&&S.tasksFor(x).length,批量触达:x=>x.r.kind==='批量触达'})[f.metric];
+  const shown=({对客:x=>x.r.kind==='对客沟通',回应:x=>x.r.kind==='对客沟通'&&S.knownResponse(x.r),进展:x=>x.d&&hasProgress(x.r)&&x.r.kind==='对客沟通',待办:x=>x.r.kind==='对客沟通'&&S.tasksFor(x).length,批量触达:x=>x.r.kind==='批量触达'})[f.metric];
   const subset=f.metric==='待核'?r.review:shown?r.raw.filter(shown):r.raw;
   root.innerHTML='<div class="sale-choice">'+btn('reportOut','预览 / 导出报告','primary')+btn('jsonOut','预览 / 导出 JSON','tint')+btn('reportCSV','个人明细 CSV','tint')+btn('savedReport','保存当前筛选')+btn('loadReport','载入筛选')+btn('metric::全部','全部记录')+btn('metric::待核','日期或分类待核 '+r.review.length,'tint')+btn('historyReview','历史记录归类')+info([f.industry,f.type,f.channel,f.project,f.metric].filter(v=>v&&v!=='全部').join(' · '))+'</div>'+
    '<div class="sale-kpis">'+r.counts.map(([k,v,m])=>'<button data-sale="metric::'+m+'">'+k+'<strong>'+E(v)+'</strong></button>').join('')+'</div>'+
-   '<div class="block"><strong>业务进展</strong>　'+E(r.insights)+
+   '<div class="block"><strong>个人业务进展</strong> · 已排除初始导入　'+E(r.insights)+
    (f.channel&&f.channel!=='全部'?'':'<p>'+E(r.signed)+'</p>')+
-   '<p>行业回应企业 / 触达企业　'+E(r.industry)+'</p><p>首次触达后 7 天内获回应 / 观察满 7 天　'+E(r.channels)+'</p>'+
+   '<p>行业回应企业 / 已标记企业　'+E(r.industry)+'</p><p>首次触达后 7 天内获回应 / 观察满 7 天且有标记　'+E(r.channels)+'</p>'+
    (r.stalled.length?'<p>近 30 天多次沟通，未确认进展　'+E(r.stalled.join('，'))+'</p>':'')+'</div>'+
-   '<details><summary>项目变化与签约明细 · '+r.projects.length+' 组沟通</summary>'+r.projects.map(x=>line(E(x.name),E(x.text),btn('timeline:'+x.rows[0].a.id,'查记录'))).join('')+r.contracts.map(x=>line(E(x.a.name),E(x.c.name+' · '+x.c.signed),btn('business:'+x.a.id,'查合同'))).join('')+'</details>'+
-   '<h3>'+(f.metric==='待核'?'日期异常或活动类型待核 · 未计入汇总':'明细 · 可逐条排除')+'</h3>'+
-   list(subset,({a,r,i,key})=>line('<label class="check"><input type="checkbox" data-include="'+E(key)+'" '+(excluded.has(key)?'':'checked')+'>'+E(a.name)+'</label>'+info(r.date||'日期待补'),E(r.text)+info([r.kind,r.channel,r.outcome,S.taskText({a,r})].filter(Boolean).join(' · ')),btn('log:'+a.id+':'+i,'核对')+btn('meeting:'+a.id+':'+i,r.meeting?'会议分析':'附 TXT')),'条','本期无匹配记录，可更换时间范围或核对未分类记录。');
+   '<details><summary>项目变化与签约明细 · '+r.projects.length+' 组沟通</summary>'+r.projects.map(x=>line(E(x.name),E(x.text),btn('timeline:'+x.rows[0].a.id,'查记录'))).join('')+r.contracts.map(x=>line(S.accountLink(x.a),E(x.c.name+' · '+x.c.signed),btn('business:'+x.a.id,'查合同'))).join('')+r.undated.map(a=>line(S.accountLink(a),E(a.signedYear+' 年 · 日期待补'),btn('business:'+a.id,'签约详情'))).join('')+'</details>'+
+   '<h3>'+(f.metric==='待核'?'日期异常或活动类型待核 · 未计入汇总':'明细 · 时间倒序 · 可逐条排除')+'</h3>'+
+   list(subset,({a,r,i,key})=>line('<div class="line"><input type="checkbox" aria-label="纳入报告 · '+E(a.name)+'" data-include="'+E(key)+'" '+(excluded.has(key)?'':'checked')+'>'+S.accountLink(a)+'</div>'+info(r.date||'日期待补'),E(r.text)+info([r.kind,r.channel,r.outcome,S.taskText({a,r})].filter(Boolean).join(' · ')),btn('log:'+a.id+':'+i,'核对跟进')+(S.isMeeting(r)?S.activityLinks(a,r,i):btn('meeting:'+a.id+':'+i,'补充原文'))),'条','本期无匹配记录，可更换时间范围或核对未分类记录。');
   root.onchange=e=>{const key=e.target.dataset.include;if(key){e.target.checked?excluded.delete(key):excluded.add(key);render()}};
   S.actions.reportOut=()=>preview(f,r);S.actions.jsonOut=()=>S.jsonOut(f,r.sales);
   S.actions.reportCSV=()=>download('跟进明细-'+f.from+'.csv',csv([['跟进编号','企业编号','企业','日期','项目','参与人','分类','方式','沟通内容','客户回应','进展','关联待办与截止时间'],...r.used.map(({a,d,r})=>[r.uid,bareId(a.id),a.name,r.date,d?.name,r.participants,r.kind,r.channel,r.text,r.response,r.outcome,S.taskText({a,r})])]),'text/csv;charset=utf-8')

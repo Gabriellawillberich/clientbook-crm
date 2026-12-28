@@ -45,11 +45,11 @@
   const {c,key}=p;
   form(label(p),info([c.pid,c.title,c.source,c.status].filter(Boolean).join(' / '))+
    '<div class="sale-choice">'+btn('direct:'+key,c.direct==='是'?'取消直接联系标记':'我已直接认识','tint')+btn('job:'+key,'＋ 曾任职 / 兼职','primary')+btn('movePerson:'+key,'变更任职')+btn('tie:'+key,'＋ 认识谁','primary')+btn('editPerson:'+a.id,'联系方式')+'</div>'+
-   '<h3>任职经历</h3>'+line(E(a.name),E(c.title||'职务待补'),tag(c.status||'企业联系人'))+
-   p.jobs.map(({r,i,company})=>line(E(company?.name||r.employer),E([r.title,r.start,r.end,r.source,r.verified].filter(Boolean).join(' / '))+info(r.status),btn('job:'+key+':'+i,r.current))).join('')+
+   '<h3>任职经历</h3>'+line(S.accountLink(a),E(c.title||'职务待补'),tag(c.status||'企业联系人'))+
+   p.jobs.map(({r,i,company})=>line(company?S.accountLink(company):E(r.employer),E([r.title,r.start,r.end,r.source,r.verified].filter(Boolean).join(' / '))+info(r.status),btn('job:'+key+':'+i,r.current))).join('')+
    '<h3>认识的人与引荐意愿</h3>'+p.edges.map(({r,i,p:other,reverse,a:owner})=>line(E(label(other)),E([r.relation,r.confirmed,r.notes,r.verified].filter(Boolean).join(' · '))+info((reverse?'对方引荐我方联系人':'向对方引荐')+' / '+r.intro+' '+r.scope),btn('tie:'+owner.id+':'+owner.contacts.findIndex(t=>t.pid===r.pid)+':'+i,'编辑'))).join('')+
    '<h3>二度引荐路径</h3><div class="wrap">'+E(pathText(p)||'暂无已确认路径')+'</div>'+
-   '<h3>参与项目与当时身份</h3>'+companies.flatMap(x=>A(x.logs).filter(r=>c.pid&&split(r.people||'').includes(c.pid)).map(r=>line(E(x.name),E(r.date+' · '+(A(x.deals).find(d=>d.uid===r.project)?.name||'未关联项目')+' · '+r.participants)))).join(''),null,'',980)
+   '<h3>参与项目与当时身份</h3>'+companies.flatMap(x=>A(x.logs).filter(r=>personal(r)&&c.pid&&split(r.people||'').includes(c.pid)).map(r=>line(S.accountLink(x),E(r.date+' · '+(A(x.deals).find(d=>d.uid===r.project)?.name||'未关联项目')+' · '+r.participants)))).join(''),null,'',980)
  }
  function choose(el,collection,display,key,initial,field='lookup'){
   let chosen=initial,box=$('.picklist',el),search=S.getX(el,field);
@@ -113,11 +113,12 @@
  }
  S.views.network=(root,tools,f)=>{
   const {persons,jobs}=index();
-  tools.innerHTML=input('mode','人脉类型',f.mode,['全部','直接认识','二度联系人','可引荐','曾任职','可能共事'])+btn('scopeNet','按企业查看','tint')+btn('network','全部企业')+btn('addPerson','＋ 联系人','primary');
+  tools.innerHTML=input('origin','范围',f.origin,['个人联系人','全部资料','初始导入'])+input('mode','人脉类型',f.mode,['全部','直接认识','二度联系人','可引荐','曾任职','可能共事'])+btn('scopeNet','按企业查看','tint')+btn('network','全部企业')+btn('addPerson','＋ 联系人','primary');
   S.bindTools(tools);
   const scope=f.id&&get(f.id);
   if(f.mode==='可能共事')overlap();
   const choices=persons.filter(p=>{
+   if(f.origin!=='全部资料'&&(f.origin==='初始导入'?personal(p.c):!personal(p.c)))return false;
    const former=p.jobs.filter(j=>j.r.current==='曾任职'&&(!scope||j.company===scope));
    const target=!scope||p.a===scope;
    if(!match(label(p),p.c.title,p.c.pid,p.c.phone,p.c.mobile,...p.jobs.map(j=>j.r.employer),...p.edges.map(x=>x.p.c.name)))return false;
@@ -136,15 +137,15 @@
    }
   }
   choices.sort((a,b)=>Number(!!b.routes.length)-Number(!!a.routes.length));
-  root.innerHTML=(scope?'<div class="sale-choice">'+tag(scope.name)+btn('business:'+scope.id,'项目与合同')+btn('editPerson:'+scope.id,'当前企业联系人')+'</div>':'')+
+  root.innerHTML=(scope?'<div class="sale-choice">'+S.accountLink(scope)+btn('business:'+scope.id,'项目与合同')+btn('editPerson:'+scope.id,'当前企业联系人')+'</div>':'')+
    '<p>任职经历只提供线索。二度路径要求已直接认识引荐人，且双方确认相识。停联、离职及暂停对象不作推荐。</p>'+
-   S.list(choices,p=>line('<strong>'+E(p.c.name||'未署名')+'</strong>'+info(p.c.title+' · '+p.a.name),
+   S.list(choices,p=>line('<strong>'+E(p.c.name||'未署名')+'</strong>'+'<small>'+E(p.c.title)+(p.c.title?' · ':'')+S.accountLink(p.a)+'</small>',
     (p.c.direct==='是'?tag('直接认识'):'')+E(pathText(p))+
     info(p.jobs.map(j=>j.r.current+' · '+(j.company?.name||j.r.employer)+(j.overlaps?.length?' 与 '+j.overlaps.join('、')+' 任职年份重叠，待核实':'')).join(' / ')||p.c.status),
     btn('contactLog:'+p.key,'＋ 记跟进','tint')+btn('person:'+p.key,'联系人详情','tint')+btn('job:'+p.key,'＋ 任职')+btn('tie:'+p.key,'认识谁')),'人')
  };
  Object.assign(S.actions,{job,tie,movePerson,person,editPerson:a=>openContacts(a),addPerson:()=>S.picker('新增联系人',a=>{openCard(a.id,'联系人');$('[data-add="contacts"]').click()}),
-  network:a=>{close();go('network');if(a){S.filters.id=a.id;render()}},
+  network:a=>{close();go('network');if(a){S.filters.id=a.id;S.filters.origin='全部资料';render()}},
   scopeNet:()=>S.picker('企业人脉',S.actions.network),
   direct:async(a,i)=>{const p={a,i:+i},edits=new Map();contactPatch(p,{direct:a.contacts[i].direct==='是'?'否':'是'},edits);await flush(edits,p)}
  });
@@ -186,62 +187,246 @@
     input('ppvc','PPVC 角色',x.ppvc),input('role','可能角色',x.role),input('stance','立场',x.stance),input('authority','实际权限',x.authority),
     input('source','依据类型',x.source,['分析假设','本人明说','他人转述','已核实','未知']),input('state','进展',x.state,['待确认','已确认','已解决','存在分歧']),
     input('interest','业务诉求与顾虑',x.interest,'area'),input('question','需要核实的问题',x.question,'area'))+
-   '<button class="flat removeAssessment">移除此判断</button></details>'
+   '<button type="button" class="link locate-line">定位原文</button><button type="button" class="flat removeAssessment">移除此判断</button></details>'
  }
- async function meeting(a,i){
-  const r=a.logs[i],old=r.meeting?await request('read',{id:r.meeting}):{};
-  if(get(a.id)?.rev!==a.rev)throw Error('记录已更新，请重新打开');
-  const el=form(a.name+' · 会议原文与决策链',info([r.date,r.text].join(' · '))+
-   (old.missing?'<div class="note">原文缺失，请重新选择附件。</div>':'')+
-   S.meetingFields+'<button id="analyze" class="tint">提取决策链线索</button>'+
-   '<p>原文保存在 Obsidian 的「04-会议记录」。按对话人、议题和立场各取第一条匹配原话，角色和权限需核实。</p>'+
-   '<div class="between"><h3 id="findings">议题与角色</h3><button id="addAssessment">＋ 人工判断</button></div><div id="assessments"></div>'+
-   S.projectChoice(a,r.project)+grid(input('action','确认新增待办（可选）'),input('day','待办日','','date'))+
-   (r.meeting?'<button id="detach" class="danger">解除关联 / 删除副本</button>':''),async v=>{
-    const text=$('#transcript',el).value;
-    if(!text.trim())throw Error('请先选择 TXT 或粘贴原文');
-    if($('.assessment',el)&&text!==analyzed)throw Error('原文已变化，请先重新分析以校对行号');
-    const rows=$$('.assessment',el).map(data);const lineCount=text.split('\n').length;
-    if(rows.some(x=>!Number.isInteger(+x.at)||+x.at<1||+x.at>lineCount))throw Error('原文行号超出范围');
-    const item={...r,channel:r.channel||'会议',meeting:r.meeting||'',uid:r.uid||S.uid('ACT')};
-    const ch={logs:S.replace(a,'logs',+i,item)};
-    const linked=S.applyProject(el,a,item,ch);
-    if(v.action)ch.tasks=[...A(a.tasks),{title:v.action,date:v.day,done:false,activity:item.uid,project:item.project}];
-    await S.persistLog(a,ch,item,ps,attachment,rows,old.rev);
-    close();toast('会议已关联'+(linked?'，'+linked:'，未增加沟通次数'))
-   },'保存会议与确认项',960);
-  let analyzed=old.text||'';
-  const display=(rows)=>{
-   $('#findings',el).textContent='议题与角色 · '+rows.length+' 条';
-   const parts=analyzed.split('\n');$('#assessments',el).innerHTML=rows.map(x=>assessment(x,parts)).join('')||'<p>可添加人工判断，或按行补齐说话人后再分析。</p>'
+ // One activity, one set of inputs and a single save. Moving between panes never
+ // dispatches a modal action, so it can't replace a draft or lose a selected TXT.
+ function meetingPanes(r){
+  return '<section data-log-pane="review" hidden><div class="review-layout"><div>'+
+   grid(input('category','会议类型',r.category,['','初访','需求调研','方案演示','技术评估','商务谈判','其他']),
+    input('question','我的提问',r.question,'area'),input('reply','客户原话与反馈',r.reply,'area'),
+    input('strength','做得好的地方',r.strength,'area'),input('improve','遗漏与下次改进',r.improve,'area'))+
+   '</div><div class="review-source"><div class="between"><strong>会议原文</strong>'+
+   '<div class="line"><button type="button" id="quoteReply" class="tint" title="在右侧选中客户原话，追加到反馈中" disabled>选中原文填入反馈</button>'+
+   '<button type="button" class="link" data-show="raw">'+(r.meeting?'展开原文':'补充原文')+'</button></div></div>'+
+   '<textarea id="reviewRaw" aria-label="会议原文对照" readonly placeholder="还没有原文。可以先写复盘，也可以上传 TXT 或粘贴原文。"></textarea></div></div></section>'+
+   '<section data-log-pane="raw" class="meeting-asset" hidden><div id="rawStatus" role="status"></div>'+
+   '<div id="rawFields" hidden>'+S.meetingFields+'</div>'+
+   (r.meeting?'<details class="unlink"><summary>原文管理</summary><button id="detach" class="danger">解除原文关联</button></details>':'')+'</section>'+
+   '<section data-log-pane="chain" class="meeting-asset" hidden>'+
+   '<div class="between"><h3>本场决策链</h3><button class="link" data-show="raw">核对原文与发言人</button></div>'+
+   '<div id="chainStatus" role="status"></div><div id="chainTools" hidden>'+
+   '<div class="sale-choice"><button id="analyze" class="tint">提取决策链线索</button><button id="addAssessment" class="flat">＋ 人工判断</button></div>'+
+   '<small>按原文关键词提取线索，跳过已标记的我方发言。发言涉及某个议题，不代表发言人有决策权。</small>'+
+   '<h3 id="findings"></h3><div id="chainPreview"></div><div id="assessments"></div></div>'+
+   '<div id="projectComparison"></div></section>'
+ }
+ function bindMeeting(el,a,r,i,ps,book,showStart){
+  const box=$('#transcript',el),preview=$('#reviewRaw',el),raw=$('#rawFields',el),tools=$('#chainTools',el);
+  const choice=$('.project-choice',el),compareBox=$('#projectComparison',el);
+  const quote=$('#quoteReply',el),reply=S.getX(el,'reply'),scrollPositions=new Map();
+  const selectedText=()=>preview.value.slice(preview.selectionStart,preview.selectionEnd).trim();
+  preview.onselect=preview.onselectionchange=()=>{quote.disabled=!selectedText()};
+  quote.onclick=()=>{
+   const text=selectedText();if(!text)return;
+   reply.value+=(reply.value.trim()?'\n':'')+text;
+   reply.dispatchEvent(new Event('input',{bubbles:true}));
+   reply.focus();reply.scrollTop=reply.scrollHeight;
+   preview.setSelectionRange(preview.selectionEnd,preview.selectionEnd);quote.disabled=true
   };
-  display(old.analysis||[]);
-  const ps=S.contacts(a),attachment=S.attach(el,ps,old);
-  $('#analyze',el).onclick=()=>{
-   if($('.assessment',el)&&!confirm('重新分析会替换当前判断，继续吗？'))return;
-   analyzed=$('#transcript',el).value;const names=new Map(attachment.speakers().filter(x=>x.name).map(x=>[x.label,x.name]));display(analyze(analyzed).map(x=>({...x,person:names.get(x.person)||x.person})));dirty=true
-  };
-  $('#addAssessment',el).onclick=()=>{if($('.assessment',el)&&analyzed!==$('#transcript',el).value)return toast('请先重新分析已修改的原文');analyzed=$('#transcript',el).value;$('#assessments',el).insertAdjacentHTML('afterbegin',assessment({at:1,person:'待核实',issue:'业务需求',stance:'待确认'},analyzed));$('.assessment',el).open=true;dirty=true};
-  el.onclick=e=>{if(e.target.classList.contains('removeAssessment')){e.target.closest('.assessment').remove();dirty=true}};
-  if(r.meeting)$('#detach',el).onclick=async()=>{
-   if(!confirm('解除本次关联？原始 TXT 文件不受影响。'))return;
-   const remove=confirm('同时永久清除本次受管副本和分析？删除后撤销也无法恢复原文。取消仅解除关联。');
-   await save(a,{logs:S.replace(a,'logs',+i,{...r,meeting:''})});close();if(remove)await request('remove',{id:r.meeting});toast('已解除关联')
+  let old,attachment,loading,ready,analyzed='',changed=false,failed='',projectKey;
+  const take=()=>{changed=true;dirty=true};
+  const mark=e=>{if(e.target.closest('#rawFields,#assessments'))take()};
+  // Speaker controls rebuild their own rows when a role is selected.
+  el.addEventListener('input',mark,true);
+  el.addEventListener('change',mark,true);
+  el.addEventListener('click',e=>{
+   if(e.target.closest('[data-take-self],[data-apply-person]')&&e.target.closest('#rawFields'))take()
+  },true);
+  function status(){
+   const msg=failed||(!attachment?'正在读取会议原文…':old.missing&&!box.value.trim()?'原文文件缺失，请重新上传 TXT 或粘贴原文。':'');
+   const retry=failed?'<button class="link" data-retry>重新读取</button>':'';
+   $('#rawStatus',el).innerHTML=E(msg)+retry;
+   raw.hidden=!attachment;
+   tools.hidden=!attachment||!box.value.trim()&&!$('.assessment',el);
+   $('#chainStatus',el).innerHTML=tools.hidden?(msg?E(msg)+retry:'本场还没有原文。')+
+    (attachment?'<button class="link" data-show="raw">补充原文后提取线索</button>':''):'';
+   if(!$('[data-log-pane="review"]',el).hidden&&preview.value!==box.value){
+    preview.value=box.value;quote.disabled=true
+   }
+   $('[data-log-pane="review"] [data-show="raw"]',el).textContent=box.value.trim()||!attachment?'展开原文':'补充原文';
+   if(!tools.hidden&&!tools.closest('[data-log-pane]').hidden)count();
+   if(msg)preview.placeholder=msg;
+   else preview.placeholder='还没有原文。可以先写复盘，也可以上传 TXT 或粘贴原文。'
   }
+  function candidates(){
+   const speakers=new Map(attachment.speakers().map(x=>[x.label,x]));
+   return analyze(box.value).filter(x=>!['self','team'].includes(speakers.get(x.person)?.role))
+    .map(x=>({...x,person:speakers.has(x.person)?S.speakerName(speakers.get(x.person)):x.person}))
+  }
+  // Previewing a match never creates an assessment or marks the form dirty.
+  function count(){
+   const n=$$('.assessment',el).length;
+   const title=$('#findings',el),dest=$('#chainPreview',el);
+   dest.replaceChildren();
+   if(n){title.textContent='议题与角色 · '+n+' 条';return}
+   if(tools.hidden||tools.closest('[data-log-pane]').hidden)return;
+   let rows;
+   try{rows=candidates()}catch(e){title.textContent=e.message;return}
+   if(!rows.length){title.textContent='未找到明确线索，可根据原文手动添加判断。';return}
+   const lines=box.value.split('\n'),used=new Set(),sample=[];
+   for(const issue of ['决策权限','预算与成本','采购流程','技术评估','业务需求','承诺与时间']){
+    const x=rows.find(r=>r.issue===issue&&!used.has(r.at));
+    if(x){used.add(x.at);sample.push(x)}
+    if(sample.length===3)break
+   }
+   title.textContent='原文线索预览 · '+sample.length+' 条，尚未写入判断';
+   dest.innerHTML=sample.map(x=>'<div class="chain-excerpt"><div><strong>'+E(x.issue)+'</strong>'+info(x.person)+'</div>'+
+    '<span>'+E(lines[x.at-1])+'</span><button type="button" class="link locate-line" data-at="'+x.at+'">原文 L'+x.at+'</button></div>').join('')
+  }
+  function display(rows){
+   const parts=analyzed.split('\n');
+   $('#assessments',el).innerHTML=rows.map(x=>assessment(x,parts)).join('');
+   count()
+  }
+  async function load(){
+   if(attachment||loading)return;
+   loading=true;failed='';status();
+   try{
+    let roster;
+    if(r.meeting)[old,roster]=await Promise.all([request('read',{id:r.meeting}),S.rosterFor(a)]);
+    else old={};
+    if(!el.isConnected||!el.contains(box))return;
+    if(get(a.id)?.rev!==a.rev)throw Error('记录已更新，请重新打开');
+    attachment=S.attach(el,a,ps,book,old,roster);
+    analyzed=box.value;
+    display(A(old.analysis));
+   }catch(e){failed='读取失败 · '+e.message}
+   finally{loading=false;if(el.isConnected&&el.contains(box))status()}
+  }
+  // Cross-meeting evidence is scoped to the saved opportunity, never to every
+  // meeting of an account or to an empty project ID.
+  function comparison(){
+   const mode=$('input:checked',choice).value,id=mode==='link'?S.getX(choice,'project').value:'';
+   const key=mode+':'+id;if(projectKey===key)return;
+   projectKey=key;
+   const d=id&&A(a.deals).find(x=>x.uid===id);
+   if(!d||id!==r.project){
+    const hint=mode==='create'||d?'保存关联后，可对比同一商机的多场会议。':
+     id?'原商机待核对。重新关联后可对比多场会议。':'本场未关联商机，仍可记录决策链。关联后可对比同一商机的多场会议。';
+    compareBox.innerHTML='<div class="meeting-scope">'+E(hint)+'<button class="link" data-show="project">'+(mode==='none'?'关联商机':'查看关联')+'</button></div>';
+    return
+   }
+   compareBox.innerHTML='<details><summary>商机决策链 · 跨会议对比　'+E(d.name)+'</summary><div class="comparison">读取中…</div></details>';
+   const details=$('details',compareBox),result=$('.comparison',details);
+   details.ontoggle=async()=>{
+    if(!details.open||result.dataset.loaded)return;
+    result.dataset.loaded='1';
+    try{result.innerHTML=await compareBody(a,d,true)}
+    catch(e){result.textContent='读取失败 · '+e.message+'。收起后重试。';delete result.dataset.loaded}
+   }
+  }
+  function show(tab){
+   const project=tab==='project';if(project)tab='log';
+   const currentTab=$('[data-log-tab][aria-pressed="true"]',el)?.dataset.logTab;
+   if(currentTab)scrollPositions.set(currentTab,el.scrollTop);
+   for(const pane of $$('[data-log-pane]',el))pane.hidden=pane.dataset.logPane!==tab;
+   for(const button of $$('[data-log-tab]',el))button.setAttribute('aria-pressed',String(button.dataset.logTab===tab));
+   const title=$('#activityContext',el);
+   title.hidden=tab==='log';
+   title.textContent=[S.getX(el,'date').value,S.getX(el,'text').value].filter(Boolean).join('　');
+   if(tab!=='log'){
+    if(!attachment&&!failed&&!loading)ready=load();
+    status();
+    if(tab==='chain')comparison()
+   }
+   el.scrollTop=scrollPositions.get(tab)||0;
+   if(project){
+    const selection=$('input:checked',choice);
+    selection.focus({preventScroll:true});choice.scrollIntoView({block:'center'})
+   }
+  }
+  el.addEventListener('click',e=>{
+   const b=e.target.closest('[data-log-tab],[data-show],[data-retry]');
+   if(b){if(b.hasAttribute('data-retry'))load();else show(b.dataset.logTab||b.dataset.show)}
+   if(e.target.closest('.removeAssessment')){e.target.closest('.assessment').remove();count();take()}
+   const locate=e.target.closest('.locate-line');
+   if(locate){
+    if(!locate.dataset.at&&analyzed!==box.value)return toast('原文已变化，请重新提取线索并核对行号');
+    const n=Number(locate.dataset.at||S.getX(locate.closest('.assessment'),'at').value);
+    const lines=box.value.split('\n');
+    if(!Number.isInteger(n)||n<1||n>lines.length)return toast('原文行号超出范围');
+    const start=n>1?lines.slice(0,n-1).join('\n').length+1:0;
+    show('raw');box.scrollIntoView({block:'center'});box.focus();box.setSelectionRange(start,start+lines[n-1].length)
+   }
+  });
+  el.addEventListener('input',e=>{
+   const entry=e.target.closest('.assessment');if(!entry)return;
+   const x=data(entry);
+   $('summary',entry).textContent='L'+x.at+' · '+x.person+' / '+x.issue+' · '+x.stance;
+   if(e.target.dataset.x==='at')$('.proof',entry).textContent=analyzed.split('\n')[+x.at-1]||'请核对行号'
+  });
+  $('#analyze',el).onclick=()=>{
+   if($('.assessment',el)&&!confirm('重新提取会替换本场当前的判断，继续吗？'))return;
+   let rows;
+   try{rows=candidates()}catch(e){fail(e);return}
+   analyzed=box.value;
+   display(rows);take();
+   if(!rows.length)toast('本场未匹配到线索，可手动补充判断')
+  };
+  $('#addAssessment',el).onclick=()=>{
+   if($('.assessment',el)&&analyzed!==box.value)return toast('原文已修改，请先重新提取线索并核对行号');
+   analyzed=box.value;
+   $('#assessments',el).insertAdjacentHTML('afterbegin',assessment({at:1,person:'待核实',issue:'业务需求',stance:'待确认'},analyzed));
+   $('.assessment',el).open=true;count();take()
+  };
+  if(r.meeting)$('#detach',el).onclick=async()=>{
+   if(dirty)return toast('请先保存本次修改，再解除原文关联');
+   if(!confirm('解除本次原文关联？原始 TXT 文件不受影响。'))return;
+   const remove=confirm('同时永久清除本次受管副本和分析？删除后撤销也无法恢复原文。取消仅解除关联。');
+   await save(a,{logs:S.replace(a,'logs',i,{...r,meeting:''})});close();if(remove)await request('remove',{id:r.meeting});toast('已解除关联')
+  };
+  function prepare(){
+   const pending=$('.inline-contact',el);
+   if(pending){
+    show(pending.closest('[data-log-pane]').dataset.logPane);
+    book.ready();throw Error('请先确认或取消正在编辑的联系人')
+   }
+   // Viewing a transcript or editing only the review must not create a new
+   // attachment, change speaker labels, or overwrite an external note edit.
+   if(!attachment||!changed&&box.value===(old.text||''))return {};
+   const text=box.value;
+   try{attachment.speakers()}catch(e){show('raw');throw e}
+   if(!text.trim()){
+    if(!r.meeting&&!$('.assessment',el))return {};
+    show('raw');throw Error('请保留会议原文，或单独解除原文关联')
+   }
+   const rows=$$('.assessment',el).map(data),lineCount=text.split('\n').length;
+   if(rows.length&&text!==analyzed){show('chain');throw Error('原文已变化，请重新提取并核对行号')}
+   if(rows.some(x=>!Number.isInteger(+x.at)||+x.at<1||+x.at>lineCount)){
+    show('chain');throw Error('原文行号超出范围')
+   }
+   return {attachment,analysis:rows,priorRev:old.rev}
+  }
+  if(!r.meeting)ready=load();
+  show(showStart);
+  return {prepare,show,ready,refresh:p=>attachment?.refresh(p)}
  }
- async function compare(a,i){
-  const d=a.deals[i],logs=A(a.logs).filter(r=>r.meeting&&r.project===d.uid).sort((x,y)=>x.date.localeCompare(y.date));
-  const groups=new Map();let missing=0;
+ async function compareBody(a,d,inline=false){
+  if(!d?.uid)throw Error('请先选择有效商机');
+  const logs=A(a.logs).filter(r=>personal(r)&&r.meeting&&r.project===d.uid).sort((x,y)=>x.date.localeCompare(y.date));
+  const groups=new Map(),notes=[];let missing=0;
   for(let r of logs){
    const m=await request('read',{id:r.meeting});if(m.missing)missing++;
+   const state=m.missing?'原文缺失':A(m.analysis).length?m.analysis.length+' 条判断':'待补充判断';
+   notes.push('<div class="compared-note">'+info(r.date)+'<span>'+E(r.text)+'</span>'+info(state)+'</div>');
    const raw=(m.text||'').split('\n');for(let x of A(m.analysis)){
     const k=x.issue+' · '+x.person;
     if(!groups.has(k))groups.set(k,[]);
     groups.get(k).push({...x,date:r.date,r,quote:raw[x.at-1]})
    }
   }
-  form(d.name+' · 跨会议对比',info(logs.length+' 场会议 / 缺少原文 '+missing+' 场。未再提及的条件仍保留，须明确确认已解决。')+
-   ([...groups].map(([k,items])=>'<h3>'+E(k)+'　'+tag(items.at(-1).state,items.at(-1).state!=='已解决')+'</h3>'+items.map((x,n)=>line(E(x.date)+info(x.source+' · L'+x.at),E((n&&items[n-1].stance!==x.stance?items[n-1].stance+' → ':'')+x.stance+' · '+(x.ppvc||x.role)+' · '+x.interest)+info(x.quote)+info(x.question),btn('meeting:'+a.id+':'+a.logs.indexOf(x.r),'核对原文'))).join('')).join('')||'<div class="empty">请在该商机的跟进里添加会议并保存判断。</div>'),null,'',1000)
+  return info('已关联 '+logs.length+' 场会议 · 缺失原文 '+missing+' 份。以下仅显示已保存的记录。')+
+   '<div class="comparison">'+notes.join('')+'</div>'+
+   ([...groups].map(([k,items])=>'<h3>'+E(k)+'　'+tag(items.at(-1).state,items.at(-1).state!=='已解决')+'</h3>'+items.map((x,n)=>line(E(x.date)+info(x.source+' · L'+x.at),E((n&&items[n-1].stance!==x.stance?items[n-1].stance+' → ':'')+x.stance+' · '+(x.ppvc||x.role)+' · '+x.interest)+info(x.quote)+info(x.question),inline?'':btn('meeting:'+a.id+':'+a.logs.indexOf(x.r),'核对原文'))).join('')).join('')||'<p>该商机下还没有保存过决策链判断。</p>')
  }
- Object.assign(S.actions,{meeting,compare});S.analyze=analyze
+ async function compare(a,i){
+  const d=a.deals[i],origin=$('#content'),body=await compareBody(a,d);
+  if(origin!==$('#content')||$('#overlay').hidden)return;
+  form(d.name+' · 商机决策链 · 跨会议对比',body,null,'',1000)
+ }
+ const openAt=tab=>async(a,i)=>S.quickLog(a,+i,'',-1,tab);
+ Object.assign(S.actions,{meeting:openAt('raw'),review:openAt('review'),chain:openAt('chain'),linkProject:openAt('project'),compare,
+  newMeeting:()=>S.picker('记会议',a=>S.quickLog(a,-1,'',-1,'newMeeting'))});
+ Object.assign(S,{analyze,meetingPanes,bindMeeting})
 })(Sales);
