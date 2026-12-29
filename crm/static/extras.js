@@ -317,9 +317,9 @@
   const keyOf=n=>JSON.stringify([n.title,n.date,n.url,n.type,n.read,n.verified]);
   async function saveOne(a, changes, note, modal) {
     await ui().patch(a,changes);
+    await ui().reload();
     if (modal?.isConnected) ui().close();
     ui().toast(note);
-    await ui().reload();
   }
   function changeNews(a,index,entry,next) {
     const news=[...arr(a.news)];
@@ -353,11 +353,15 @@
     const {a,entry={},index=null}=current||{};
     const root=dialog(a?'修改企业动态':'补录企业动态',`
       <form class="gx-form">
-        ${a?`<strong>${esc(a.name)} · ${esc(displayId(a.id))}</strong>`:searchSelect()}
+        ${a?`<div class="gx-line">${Sales.btn('newsTask:'+a.id+':'+index,'安排待办','tint')}${Sales.btn('newsLog:'+a.id+':'+index,'记跟进','link')}</div>`:searchSelect()}
         <label>事件摘要<input name="title" maxlength="500" value="${esc(entry.title)}" placeholder="例如，闵行生产基地新增一条产线" required></label>
         <div class="gx-line">
           <label class="gx-flex">事件日期<input type="date" name="date" value="${esc(entry.date||(!a?ui().today():''))}" required></label>
           <label class="gx-flex">动态类型<select name="type">${groups.map(t=>opt(t,t,category(entry)===t)).join('')}</select></label>
+        </div>
+        <div class="gx-line">
+          <label class="gx-flex">公开来源<input name="origin" value="${esc(entry.origin)}"></label>
+          <label class="gx-flex">发布日期<input type="date" name="published" value="${esc(entry.published)}"></label>
         </div>
         <label>原文链接（选填）<input type="url" name="url" value="${esc(entry.url)}" placeholder="https://…"></label>
         <label class="gx-check"><input type="checkbox" name="verified" ${!a||entry.verified?'checked':''}>已核实主体与事件，可显示在总表</label>
@@ -367,7 +371,7 @@
       </form>`,640);
     const getAccount=a?()=>a:chooseAccount(root,accounts,accounts.length===1?accounts[0].id:'');
     listen(root,async (action,target)=>{
-      if(action==='cancel') return ui().close();
+      if(action==='cancel') return desk.dismiss();
       if(action==='remove' && confirm('确定删除这条动态吗？企业档案和关联待办将保留。')){
         target.disabled=true;
         try {await saveOne(a,changeNews(a,index,entry,null),'已移除动态',root);}
@@ -375,41 +379,23 @@
       }
     });
     const form=root.querySelector('form');
+    window.SmartFill?.form(form,'news',{attr:'name',defaults:a?{}:{date:ui().today(),type:form.elements.type.value},
+      after:()=>{form.elements.verified.checked=false}});
     form.onsubmit=async e=>{
       e.preventDefault();e.stopPropagation();
+      if(desk.frozen()||window.SmartFill?.pending(form))return;
       const account=getAccount();
       if(!account)return ui().toast('请先选择企业');
-      const {title,date,url,type,verified}=form.elements;
+      const {title,date,url,type,verified,origin,published}=form.elements;
       if(!str(title.value)) return ui().toast('请填写事件摘要');
       if(str(url.value)&&!validUrl(url.value))return ui().toast('请填写 HTTP 或 HTTPS 原文链接');
-      const next={...entry,title:str(title.value),date:date.value,url:str(url.value),type:type.value,verified:verified.checked,read:a?!!entry.read:true};
+      const next={...entry,title:str(title.value),date:date.value,url:str(url.value),origin:str(origin.value),published:published.value,type:type.value,verified:verified.checked,read:a?!!entry.read:true};
       if(arr(account.news).some((n,i)=>i!==index && (n.date===next.date&&normalize(n.title)===normalize(next.title)||next.url&&next.url===n.url)))return ui().toast('这家公司已有同一事件或原文链接');
       const submit=form.querySelector('[type=submit]');
-      submit.disabled=true;
+      submit.disabled=true;submit.dataset.saving='1';
       try{await saveOne(account,changeNews(account,index,entry,next),'动态已保存',root);}
       catch(err){ui().toast(textError(err));}
-      finally{submit.disabled=false;}
-    };
-  }
-  function createTask({a,entry,index}) {
-    const root=dialog('加入跟进',`<form class="gx-form">
-      <strong>${esc(a.name)} · ${esc(displayId(a.id))}</strong>
-      <p class="gx-note">${entry.verified?'已核实':'待核实'} · ${esc(entry.title)}</p>
-      <label>待办内容<input name="title" required maxlength="400" value="${esc((entry.verified?'跟进':'核实')+' · '+str(entry.title).slice(0,380))}"></label>
-      <label>跟进日期<input name="date" type="date" required value="${ui().today()}"></label>
-      <div class="gx-line gx-foot"><span class="gx-note gx-flex">保留此前约定的其他待办。</span>
-       <button type="submit" class="gx-btn gx-primary">保存待办</button>
-      </div></form>`,540);
-    const form=root.querySelector('form');
-    form.onsubmit=async e=>{
-      e.preventDefault();e.stopPropagation();
-      const title=str(form.elements.title.value),date=form.elements.date.value;
-      if(!title||!date)return ui().toast('请填写待办内容和日期');
-      if(arr(a.tasks).some(t=>!t.done&&t.title===title&&t.date===date))return ui().toast('已有相同日期和内容的待办');
-      const submit=form.querySelector('button');submit.disabled=true;
-      try {
-        await saveOne(a,{tasks:[...arr(a.tasks),{title,date,done:false}],...changeNews(a,index,entry,{...entry,read:true})},'待办已加入公司档案',root);
-      } catch(err){ui().toast(textError(err));} finally{submit.disabled=false;}
+      finally{submit.disabled=false;delete submit.dataset.saving;}
     };
   }
   let currentJob=store('jobId'), stats=null, pollTimer, polling=false, statusBox=null, unavailable='';
@@ -549,7 +535,7 @@
       const panel=panels.find(p=>p.id===state.scope);
       const base=panel?unique(arr(panel.ids).map(id=>byId.get(id))):accounts;
       const q=normalize(state.query);
-      scope=q?base.filter(a=>normalize([a.id,a.name,a.legal,...arr(a.aliases)].join(' ')).includes(q)):base;
+      scope=q?base.filter(a=>normalize([a.id,displayId(a.id),a.name,a.legal,a.brand,...arr(a.aliases)].join(' ')).includes(q)):base;
       scopeLabel=(panel?.name||scopeName)+(q?' · 筛选后':'');
       const feed=[];
       let last='',success='';
@@ -558,23 +544,24 @@
         if(str(a.successAt)>success)success=str(a.successAt);
         arr(a.news).forEach((entry,index)=>feed.push({entry,a,index,kind:category(entry),stamp:str(entry.date||entry.published).slice(0,10)}));
       }
-      const countSummary=new Set(feed.map(f=>f.a.id)).size;
+      const scoped=feed.filter(({kind,stamp})=>(!state.kind||state.kind===kind)&&
+        (!state.period||days(stamp)>=0&&days(stamp)<Number(state.period))).sort((a,b)=>b.stamp.localeCompare(a.stamp));
+      const byCompany=[...new Map(scoped.slice().reverse().map(x=>[x.a.id,x])).values()].sort((a,b)=>b.stamp.localeCompare(a.stamp));
+      const metric=(key,label,n,unit='条')=>'<button type="button" data-gx="scope:'+key+'" aria-pressed="'+
+        (state.grouped?key==='企业':key===(state.status||'全部'))+'"><span>'+label+'</span><b>'+num(n)+' '+unit+'</b></button>';
       $('summary').innerHTML=`<div class="gx-line">
           <strong>当前范围 · ${num(scope.length)} 家企业</strong>
           <span class="gx-flex"></span><span class="gx-note">上次检查 ${esc(last||'暂无')}　最近成功 ${esc(success||'暂无')}</span>
         </div>
         <div class="gx-counter">
-          <div><span>有动态的企业</span><b>${num(countSummary)} 家</b></div>
-          <div><span>累计动态</span><b>${num(feed.length)} 条</b></div>
-          <div><span>事件待核实</span><b>${num(feed.filter(f=>!f.entry.verified).length)} 条</b></div>
-          <div><span>未读动态</span><b>${num(feed.filter(f=>!f.entry.read).length)} 条</b></div>
+          ${metric('企业','每家最新动态',byCompany.length,'家')}
+          ${metric('全部','全部动态',scoped.length)}
+          ${metric('待核实','事件待核实',scoped.filter(f=>!f.entry.verified).length)}
+          ${metric('未读','未读动态',scoped.filter(f=>!f.entry.read).length)}
         </div>`;
       $('kinds').innerHTML=['',...groupsList].map((t,i)=>btn('kind'+i,t||'全部','gx-compact '+(state.kind===t?'gx-primary':''))).join('');
-      visible=feed.filter(({entry,kind,stamp})=>{
-        if(state.kind && state.kind!==kind)return false;
-        if(state.period && !(days(stamp)>=0&&days(stamp)<Number(state.period)))return false;
-        return !state.status || [entry.read?'已读':'未读',entry.verified?'已核实':'待核实'].includes(state.status);
-      }).sort((a,b)=>b.stamp.localeCompare(a.stamp));
+      visible=state.grouped?byCompany:scoped.filter(({entry})=>!state.status||
+        [entry.read?'已读':'未读',entry.verified?'已核实':'待核实'].includes(state.status));
       const size=25,max=Math.max(0,Math.ceil(visible.length/size)-1);
       state.page=Math.max(0,Math.min(state.page,max));
       const tableRows=visible.slice(state.page*size,(state.page+1)*size).map(({entry,a,kind,stamp},ordinal)=>{
@@ -582,14 +569,14 @@
         return `<tr>
           <td><button type="button" class="gx-account" data-gx="company:${i}">${esc(a.name)}</button><small>${esc(displayId(a.id))}</small></td>
           <td><span class="gx-pill ${kind==='投融资'?'gx-warning':''}">${esc(kind)}</span></td>
-          <td><span class="gx-event-title">${esc(entry.title)}</span>
+          <td><button type="button" data-sale="newsItem:${a.id}:${a.news.indexOf(entry)}" class="gx-event-title link" title="查看或修改动态">${esc(entry.title)}</button>
             <small>${esc(stamp||'日期待补')}${entry.date?'':' · 发布'} · ${entry.verified?'已核实':'待核实'}
             ${u?` · <a href="${esc(u.href)}" target="_blank" rel="noopener noreferrer" title="${esc(u.hostname)}">${esc(entry.origin||'查看原文')} ↗</a>`:''}
             </small></td>
           <td><div class="gx-line gx-actions">
-            ${btn('read:'+i,entry.read?'已读':'标为已读','gx-link')}
-            ${btn('edit:'+i,entry.verified?'编辑':'核实','gx-link')}
-            ${btn('task:'+i,'加入跟进','gx-compact')}
+            ${btn('read:'+i,entry.read?'标为未读':'标为已读','gx-link')}
+            ${entry.verified?'':Sales.btn('newsItem:'+a.id+':'+a.news.indexOf(entry),'核实','gx-link')}
+            ${Sales.btn('newsTask:'+a.id+':'+a.news.indexOf(entry),'安排待办','tint')+Sales.btn('newsLog:'+a.id+':'+a.news.indexOf(entry),'记跟进','link')}
           </div></td>
         </tr>`;
       }).join('');
@@ -600,8 +587,14 @@
     }
     $('range').onchange=e=>{state.page=0;state.scope=e.target.value;state.query='';$('query').value='';rows();};
     $('query').oninput=e=>{state.page=0;state.query=e.target.value;rows();};
-    for(const field of ['period','status'])$(field).onchange=e=>{state.page=0;state[field]=e.target.value;rows();};
+    for(const field of ['period','status'])$(field).onchange=e=>{state.page=0;state[field]=e.target.value;if(field==='status')state.grouped=false;rows();};
     listen(box,async (code,target)=>{
+      if(code.startsWith('scope:')){
+        const key=code.slice(6);
+        state.grouped=key==='企业'&&!state.grouped;
+        state.status=key==='企业'||key==='全部'||key===state.status?'':key;
+        $('status').value=state.status;state.page=0;rows();return;
+      }
       if(code.startsWith('kind')){state.kind=['',...groupsList][Number(code.slice(4))];state.page=0;return rows();}
       switch(code) {
         case 'refresh':return refresh(scope,scopeLabel);
@@ -619,8 +612,6 @@
       const [action,index]=code.split(':'),item=visible[Number(index)];
       if(!item)return;
       if(action==='company')return ui().open(item.a.id);
-      if(action==='edit')return editNews(scope,item);
-      if(action==='task')return createTask(item);
       if(action==='read'){
         target.disabled=true;
         const {a,entry,index:i}=item;
@@ -630,6 +621,6 @@
     });
     rows();
   }
-  window.Extras = {mail, news, refresh};
+  window.Extras = {mail, news, refresh, editNews, category};
 })();
 

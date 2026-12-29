@@ -3,7 +3,15 @@
  const {uid,info}=S;
  const contactName=p=>[p.name,p.title].filter(Boolean).join(' ')||p.mobile||p.phone||p.email||'未署名';
  const contactOpts=ps=>ps.map(p=>[p.pid,contactName(p)]);
- const contacts=a=>A(a.contacts).map(p=>({...p,pid:p.pid||uid('PER')}));
+ // Older contacts receive an ID on first save. Reuse the same provisional
+ // ID while navigating between a contact and its activity editor.
+ const provisional=new WeakMap();
+ function contactId(p){
+  if(p.pid)return p.pid;
+  if(!provisional.has(p))provisional.set(p,uid('PER'));
+  return provisional.get(p)
+ }
+ const contacts=a=>A(a.contacts).map(p=>({...p,pid:contactId(p)}));
  const button=(attr,title,cls='link')=>'<button type="button" class="'+cls+'" '+attr+'>'+E(title)+'</button>';
  const personalName=(label='')=>/^(?:(?:发言人|说话人|讲话人|参会者|用户|嘉宾|未知|未标注|未知发言人|speaker|spk)[\s_#-]*[\d一二三四五六七八九十]*|\d+|待核对|客户方|我方同事|我方本人)$/i.test(label.trim())?'':label.trim();
  const same=(a,b)=>!!a&&!!b&&norm(a)===norm(b);
@@ -32,21 +40,23 @@
   function edit(host,person,initial='',bind){
    if(!ready())return false;
    const editing=!!person, p=person||{name:initial,status:'待核实',source:bind?'会议逐字稿':'手动录入'};
-   const fields=Object.entries(model.contacts[1]),list=uid('names');
+   const fields=Object.entries(model.contacts[1]);
    const control=([k,label])=>'<label class="field">'+label+(k==='name'?' *':'')+
-    (k==='notes'?'<textarea rows="2" data-person="notes">'+E(p.notes)+'</textarea>':
-     '<input data-person="'+k+'" value="'+E(p[k])+'" '+(k==='name'?'list="'+list+'" autocomplete="off" placeholder="输入姓名或选用候选姓名"':'')+'>')+'</label>';
+    (['notes','focus','interests'].includes(k)?'<textarea rows="2" data-person="'+k+'">'+E(p[k])+'</textarea>':
+     '<input data-person="'+k+'" value="'+E(p[k])+'" '+(k==='name'?'autocomplete="off" placeholder="输入姓名或选用候选姓名"':'')+'>')+'</label>';
    host.innerHTML='<section class="inline-contact"><strong>'+E((editing?'编辑':'新建')+'客户联系人 · '+a.name)+'</strong>'+
-    '<datalist id="'+list+'">'+suggest().map(v=>Opt(v,v,false)).join('')+'</datalist>'+
     '<div class="grid">'+[fields[0],fields[1],fields[3]].map(control).join('')+'</div>'+
-    '<details><summary>电话、邮箱、联系状态与备注</summary><div class="grid">'+fields.filter(([k])=>!['name','title','mobile'].includes(k)).map(control).join('')+'</div></details>'+
+    '<details><summary>电话、邮箱、来源、关注点与个人信息</summary><div class="grid">'+fields.filter(([k])=>!['name','title','mobile'].includes(k)).map(control).join('')+'</div></details>'+
     '<div class="between"><small>只需姓名，随本次'+(bind?'会议':'跟进')+'保存。</small><div class="line">'+button('data-discard-person','取消')+
     button('data-apply-person',editing?'确认修改':bind?'添加并关联':'添加联系人','tint')+'</div></div></section>';
+   window.SmartFill?.form($('.inline-contact',host),'contacts',{attr:'data-person',defaults:editing||bind?{}:{source:p.source},existing:()=>ps.filter(x=>x!==p)});
    pending=host;
    const name=$('[data-person="name"]',host);
+   valuePicker.attach(name,suggest());
    const clear=()=>{pending=null;host.replaceChildren()};
    $('[data-discard-person]',host).onclick=clear;
    $('[data-apply-person]',host).onclick=()=>{
+    if(window.SmartFill?.pending(host))return;
     const data=Object.fromEntries($$('[data-person]',host).map(t=>[t.dataset.person,t.value.trim()]));
     if(!data.name){toast('请填写客户姓名');name.focus();return}
     const matches=ps.filter(x=>p!==x&&same(data.name,x.name));
@@ -119,7 +129,7 @@
     input=fields.find(t=>!t.value.trim()&&$$('[data-f]',t.closest('.record')).every(c=>['source','status'].includes(c.dataset.f)||!c.value.trim()));
     if(!input){$('[data-add="contacts"]',el).click();input=$('[data-f="name"]',list)}
     input.value=name;$('[data-f="source"]',input.closest('.record')).value='跟进与会议记录';
-    input.focus();dirty=true
+    input.dispatchEvent(new Event('input',{bubbles:true}));input.focus()
    }
   })
  }
@@ -165,7 +175,7 @@
     (opts?'<optgroup label="本抬头客户联系人">'+opts+'</optgroup>':'')+
     (extras.length?'<optgroup label="候选姓名 · 确认后新建">'+extras.map((v,i)=>Opt('new:'+i,v,false)).join('')+'</optgroup>':'');
    const nameField=role==='self'?'<span class="speaker-self">'+E(x.name||own)+'</span>':
-    role==='team'?'<input data-colleague list="meetingTeam" aria-label="我方同事姓名" placeholder="同事姓名（可稍后填）" value="'+E(x.name)+'">':
+    role==='team'?'<input data-colleague autocomplete="off" aria-label="我方同事姓名" placeholder="同事姓名（可稍后填）" value="'+E(x.name)+'">':
     '<select data-customer aria-label="关联客户联系人">'+options+'</select>';
    const hint=role==='unknown'&&hints.get(x.label);
    node.innerHTML='<div class="speaker-line"><strong>'+E(x.label)+'</strong>'+
@@ -214,9 +224,9 @@
     const node=document.createElement('div');node.className='speaker-row';dest.append(node);
     renderRow(node,x)
    }
-   const team=document.createElement('datalist');team.id='meetingTeam';
-   team.innerHTML=uniq([...roster.team,...rawNames().filter(t=>!isOwner(t,roster.owner))]).map(t=>Opt(t,t,false)).join('');
-   dest.append(team);summary()
+   const team=uniq([...roster.team,...rawNames().filter(t=>!isOwner(t,roster.owner))]);
+   for(const input of $$('[data-colleague]',dest))valuePicker.attach(input,team);
+   summary()
   }
   function refresh(person){
    for(const x of rows)if(x.role==='customer'&&x.pid===person.pid)x.name=person.name||contactName(person);
@@ -290,5 +300,5 @@
   };
   return {speakers,refresh,text:()=>box.value,previousLinks:old.speakerLinks||{}}
  }
- Object.assign(S,{companyCandidates,contactName,contactOpts,contacts,directory,contactDirectory,meetingFields,speech,initialSpeaker,speakerName,rosterFor,attach});
+ Object.assign(S,{companyCandidates,contactId,contactName,contactOpts,contacts,directory,contactDirectory,meetingFields,speech,initialSpeaker,speakerName,rosterFor,attach});
 })(Sales);

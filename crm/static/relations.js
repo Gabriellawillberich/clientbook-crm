@@ -31,25 +31,154 @@
   }
   return {persons,lookup,jobs,paths}
  }
+ // Link a communication to its actual participants. A company entry without
+ // participants stays separate, even when the account has only one contact.
+ function activityIndex({persons,lookup}){
+  const local=new Map(),companyOnly=new Map(),now=today();
+  for(const p of persons){
+   if(!local.has(p.a))local.set(p.a,[]);
+   local.get(p.a).push(p);
+   p.history=[]
+  }
+  for(const a of companies){
+   const people=local.get(a)||[];
+   for(const [i,r] of A(a.logs).entries()){
+    if(!personal(r))continue;
+    const ids=split(r.people||''),names=split(r.participants||'');
+    const linked=new Set();
+    for(const id of ids){
+     const p=lookup.get(id);
+     if(p)linked.add(p)
+    }
+    // Legacy entries can have a typed participant but no contact ID. Only
+    // use exact, unique names in that account, never mentions in free text.
+    if(!ids.length)for(const name of names){
+     const candidates=people.filter(p=>p.c.name&&[p.c.name,S.contactName(p.c)].some(v=>norm(v)===norm(name)));
+     if(candidates.length===1)linked.add(candidates[0])
+    }
+    const communication=!['内部工作','资料维护','批量触达'].includes(r.kind)&&(!r.date||S.dayValid(r.date)&&r.date.slice(0,10)<=now);
+    const entry={a,r,i,communication};
+    for(const p of linked)p.history.push(entry);
+    if(!ids.length&&!names.length&&communication&&people.length){
+     const old=companyOnly.get(a);
+     if(!old||S.newest(entry,old)<0)companyOnly.set(a,entry)
+    }
+   }
+  }
+  return companyOnly
+ }
+ function activity(p,companyOnly){
+  const entries=p.history.sort(S.newest).filter(x=>x.communication);
+  const latest=entries[0],fallback=latest?null:companyOnly.get(p.a);
+  // An earlier conversation can still own the nearest open task or reminder.
+  const pending=[];
+  for(const {a,r,i} of entries){
+   for(const x of S.companyActions(a)){
+    if(x.w?.legacy!=null?x.w.legacy===i:r.uid&&(x.w||x.t).activity===r.uid)pending.push(x)
+   }
+  }
+  pending.sort((x,y)=>((x.date||'9999')+(x.time||'24:00')).localeCompare((y.date||'9999')+(y.time||'24:00')));
+  const next=pending[0];
+  // A completed task overrides any older copy of its title on the log.
+  const legacy=!next&&latest?.r.next&&!S.tasksFor(latest).length?latest.r:null;
+  return {latest,fallback,next,legacy}
+ }
+ const useful=value=>value&&!/^(手动录入|会议逐字稿|钉钉听记|待核实|待补充|未知|未填写|无|[-—])$/.test(value.trim())?value:'';
+ function channel(p){
+  const {c,a}=p;
+  if(useful(c.referrer))return ['渠道',c.referrer];
+  const ref=useful(a.custom?.['渠道/介绍人']);
+  if(ref)return ['企业渠道',ref];
+  if(useful(c.source))return ['来源',c.source];
+  const sources=A(a.sources).filter(useful);
+  return sources.length?['企业来源',sources.join('、')]:null
+ }
+ function contextLines(p,details=false){
+  const {c,a}=p,{latest,fallback,next,legacy}=p.activity;
+  const entry=latest||fallback;
+  const parts=[];
+  const row=(key,body,style='')=>'<div class="contact-fact '+style+'"><span>'+E(key)+'</span>'+body+'</div>';
+  if(entry){
+   const {a:owner,r,i}=entry;
+   const prefix=[r.date?.slice(0,10),r.channel,owner!==a&&owner.name].filter(Boolean).join(' · ');
+   const content=[prefix,r.text||r.summary].filter(Boolean).join('　');
+   parts.push(row(latest?'最近沟通':'企业跟进',btn('log:'+owner.id+':'+i,content,'link contact-open',
+    latest?'查看或编辑这次沟通':'这条企业跟进未指定参与人，点击打开原记录'),latest?'contact-last':'contact-company'))
+  }
+  if(next||legacy){
+   const key=next?S.itemAction(next):'log:'+latest.a.id+':'+latest.i;
+   const date=next?next.date:legacy.due,time=next?.time;
+   const title=next?next.title:legacy.next;
+   const text=[[date,time].filter(Boolean).join(' '),title].filter(Boolean).join('　');
+   parts.push(row(next?.w?'等反馈':'下一步',btn(key,text,'link contact-open',next?'查看或处理这项跟进':'查看原跟进'),
+    'contact-next'+(S.late(date,time)?' contact-late':'')))
+  }
+  const source=channel(p);
+  const fields=[source,['原始角色',c.sourceRole],details&&['原始时间',c.sourceTime],['关注',c.focus],['个人',c.interests]];
+  if(details&&source?.[1]!==c.source)fields.push(['资料来源',c.source]);
+  if(details||!c.focus&&!c.interests&&personal(c)&&![a.name,a.legal].includes(c.notes))fields.push(['备注',c.notes]);
+  const extra=fields.filter(f=>f&&useful(f[1])).map(([k,v])=>'<span><b>'+k+'</b>'+E(v)+'</span>');
+  if(extra.length)parts.push('<div class="contact-facts">'+extra.join('')+'</div>');
+  if(!parts.length&&!details)parts.push(btn('contactEdit:'+p.key,'补充渠道、关注点或爱好','link contact-add'));
+  return '<div class="contact-context'+(details?' contact-expanded':'')+'">'+parts.join('')+'</div>'
+ }
  function contactPatch(p,updates,edits){
   let ch=edits.get(p.a.id);
   if(!ch){ch={id:p.a.id,rev:p.a.rev,changes:{contacts:p.a.contacts.map(c=>({...c}))}};edits.set(p.a.id,ch)}
-  const c=ch.changes.contacts[p.i];Object.assign(c,updates);if(!c.pid)c.pid=uid('PER');return c
+  const c=ch.changes.contacts[p.i];Object.assign(c,updates);if(!c.pid)c.pid=S.contactId(p.a.contacts[p.i]);return c
  }
- async function flush(edits,p){
-  await mass([...edits.values()]);close();await reload();person(get(p.a.id),p.i)
+ async function flush(edits,p,refresh=false){
+  await mass([...edits.values()]);await reload();
+  if(!refresh&&desk.depth())close();else person(get(p.a.id),p.i);
+  toast('已更新联系人')
  }
  const pathText=p=>p.routes.map(x=>'我 → '+x.from.c.name+' → '+p.c.name+' · '+x.intro+(x.from.c.pid===x.r.pid&&x.r.scope?' / '+x.r.scope:'')).join('\n');
  function person(a,i){
-  const {persons}=index(),p=persons.find(x=>x.a===a&&x.i===+i);if(!p)return toast('联系人已变化，请重新打开');
+  const graph=index(),p=graph.persons.find(x=>x.a===a&&x.i===+i);if(!p)return toast('联系人已变化，请重新打开');
   const {c,key}=p;
-  form(label(p),info([c.pid,c.title,c.source,c.status].filter(Boolean).join(' / '))+
-   '<div class="sale-choice">'+btn('direct:'+key,c.direct==='是'?'取消直接联系标记':'我已直接认识','tint')+btn('job:'+key,'＋ 曾任职 / 兼职','primary')+btn('movePerson:'+key,'变更任职')+btn('tie:'+key,'＋ 认识谁','primary')+btn('editPerson:'+a.id,'联系方式')+'</div>'+
+  const companyOnly=activityIndex(graph);
+  p.activity=activity(p,companyOnly);
+  const page=form(label(p),'<div class="person-info">'+E([c.title,c.mobile,c.phone,c.email].filter(Boolean).join('　')||'联系方式待补')+'</div>'+contextLines(p,true)+
+   '<div class="sale-choice">'+btn('contactLog:'+key,'＋ 记跟进','primary')+btn('contactEdit:'+key,'编辑联系人','tint')+btn('direct:'+key,c.direct==='是'?'取消直接联系标记':'我已直接认识','tint')+btn('job:'+key,'补充任职')+btn('movePerson:'+key,'变更任职')+btn('tie:'+key,'添加关系')+'</div>'+
    '<h3>任职经历</h3>'+line(S.accountLink(a),E(c.title||'职务待补'),tag(c.status||'企业联系人'))+
    p.jobs.map(({r,i,company})=>line(company?S.accountLink(company):E(r.employer),E([r.title,r.start,r.end,r.source,r.verified].filter(Boolean).join(' / '))+info(r.status),btn('job:'+key+':'+i,r.current))).join('')+
-   '<h3>认识的人与引荐意愿</h3>'+p.edges.map(({r,i,p:other,reverse,a:owner})=>line(E(label(other)),E([r.relation,r.confirmed,r.notes,r.verified].filter(Boolean).join(' · '))+info((reverse?'对方引荐我方联系人':'向对方引荐')+' / '+r.intro+' '+r.scope),btn('tie:'+owner.id+':'+owner.contacts.findIndex(t=>t.pid===r.pid)+':'+i,'编辑'))).join('')+
+   '<h3>认识的人与引荐意愿</h3>'+p.edges.map(({r,i,p:other,reverse,a:owner})=>line(S.personButton(other.a,other.i)+info(other.a.name),E([r.relation,r.confirmed,r.notes,r.verified].filter(Boolean).join(' · '))+info((reverse?'对方引荐我方联系人':'向对方引荐')+' / '+r.intro+' '+r.scope),btn('tie:'+owner.id+':'+owner.contacts.findIndex(t=>t.pid===r.pid)+':'+i,'编辑'))).join('')+
    '<h3>二度引荐路径</h3><div class="wrap">'+E(pathText(p)||'暂无已确认路径')+'</div>'+
-   '<h3>参与项目与当时身份</h3>'+companies.flatMap(x=>A(x.logs).filter(r=>personal(r)&&c.pid&&split(r.people||'').includes(c.pid)).map(r=>line(S.accountLink(x),E(r.date+' · '+(A(x.deals).find(d=>d.uid===r.project)?.name||'未关联项目')+' · '+r.participants)))).join(''),null,'',980)
+   '<h3>参与的沟通和商机</h3>'+(p.history.map(({a:x,r})=>line(S.accountLink(x)+info(r.date),S.logLink(x,r)+info(r.participants),S.projectLink(x,r))).join('')||info('暂无关联记录，记跟进时可勾选本次参与人。')),null,'',980);
+  desk.describe(page,'联系人',S.context(a),()=>{
+   const b=get(a.id),pid=S.contactId(c);
+   const n=A(b?.contacts).findIndex(t=>t.pid===pid);
+   if(isLive(a.id)&&n>=0)return person(b,n);
+   const moved=index().lookup.get(pid);
+   if(moved)return person(moved.a,moved.i);
+   const same=A(b?.contacts).filter(t=>!t.pid&&JSON.stringify(t)===JSON.stringify(c));
+   if(!isLive(a.id)||same.length!==1)throw Error('联系人信息有变动，请重新选择');
+   person(b,b.contacts.indexOf(same[0]))
+  })
+ }
+ function contactEdit(a,i=-1){
+  i=+i;const c=A(a.contacts)[i]||{status:'待核实',source:'手动录入'};
+  const field=k=>input(k,model.contacts[1][k],c[k],['focus','interests','notes'].includes(k)?'area':'text');
+  const fields=grid(...['name','title','status','mobile','phone','email'].map(field))+
+   '<div class="grid two contact-profile">'+['referrer','source','sourceRole','sourceTime','focus','interests','notes'].filter(k=>model.contacts[1][k]).map(field).join('')+'</div>';
+  const el=form(a.name+(i<0?' · 新增联系人':' · 编辑联系人'),fields,async v=>{
+   if(![v.name,v.title,v.phone,v.mobile,v.email].some(Boolean))throw Error('请至少填写姓名、职务或一种联系方式');
+   const person={...c,...v,pid:S.contactId(c)};
+   await save(a,{contacts:replace(a,'contacts',i,person)});close();toast('联系人已保存')
+  },'保存联系人',740);
+  window.SmartFill?.form($('.sales',el),'contacts',{defaults:i<0?{source:c.source}:{},existing:()=>A(a.contacts).filter((_,j)=>i!==j)});
+  valuePicker.attach(S.getX(el,'status'),['待核实','已核实','已建联','已回复','停联','已离职','疑似退信','归属待核','退订']);
+  S.getX(el,'referrer').placeholder='谁介绍的，或在哪里认识的';
+  S.getX(el,'focus').placeholder='对方最在意的问题、需求或顾虑';
+  S.getX(el,'interests').placeholder='兴趣爱好、沟通偏好等';
+  S.getX(el,'notes').rows=2
+ }
+ function accountNetwork(a){
+  const data=index().persons.filter(p=>p.a===a||p.jobs.some(j=>j.company===a));
+  form(a.name+' · 企业人脉','<div class="sale-choice">'+btn('personNew:'+a.id,'＋ 新增联系人','primary')+btn('editPerson:'+a.id,'管理企业联系人','tint')+'</div>'+
+   (data.map(p=>line(S.personButton(p.a,p.i)+info([p.c.title,p.a===a?(p.c.status!=='待核实'&&p.c.status):p.a.name].filter(Boolean).join(' · ')),
+    E(pathText(p)||p.jobs.map(j=>[j.r.current,j.company?.name||j.r.employer].join(' · ')).join(' / ')||'尚未记录引荐关系'),
+    btn('contactLog:'+p.key,'记跟进','tint')+btn('tie:'+p.key,'添加关系'))).join('')||info('暂无关联联系人。可新增联系人，或在会议原文中核对发言人。')),null,'',880)
  }
  function choose(el,collection,display,key,initial,field='lookup'){
   let chosen=initial,box=$('.picklist',el),search=S.getX(el,field);
@@ -71,7 +200,7 @@
     const edits=new Map(),person=contactPatch(old,{status:/停联|退订/.test(c.status)?'已离职 · 停联':'已离职',direct:'否'},edits);
     const prior=edits.get(a.id).changes;
     prior.contacts[i]={...person,pid:uid('PER')};
-    const changes={contacts:[...A(target.contacts),{pid:person.pid,name:c.name,title:v.title,status:/停联|退订/.test(c.status)?'停联':'待核实',direct:c.direct,source:v.source}]};
+    const changes={contacts:[...A(target.contacts),{pid:person.pid,name:c.name,title:v.title,status:/停联|退订/.test(c.status)?'停联':'待核实',direct:c.direct,source:v.source,referrer:c.referrer,focus:c.focus,interests:c.interests}]};
     for(const k of ['jobs','ties']){
      prior[k]=A(a[k]).filter(x=>x.pid!==person.pid);
      changes[k]=[...A(target[k]),...A(a[k]).filter(x=>x.pid===person.pid)]
@@ -112,22 +241,32 @@
   const selected=choose(el,persons.filter(x=>x.a!==a||x.i!==+i),title,x=>x.key,old)
  }
  S.views.network=(root,tools,f)=>{
-  const {persons,jobs}=index();
-  tools.innerHTML=input('origin','范围',f.origin,['个人联系人','全部资料','初始导入'])+input('mode','人脉类型',f.mode,['全部','直接认识','二度联系人','可引荐','曾任职','可能共事'])+btn('scopeNet','按企业查看','tint')+btn('network','全部企业')+btn('addPerson','＋ 联系人','primary');
+  const graph=index(),{persons,jobs}=graph,companyOnly=activityIndex(graph);
+  const statuses=uniq(['全部','待核实','已核实','已建联',...persons.map(p=>p.c.status),f.contactStatus]);
+  tools.innerHTML=input('origin','范围',f.origin,['个人联系人','全部资料','初始导入'])+input('mode','人脉类型',f.mode,['全部','直接认识','二度联系人','可引荐','曾任职','可能共事'])+
+   input('contactStatus','联系状态',f.contactStatus,statuses)+btn('scopeNet','按企业查看','tint')+btn('network','全部企业')+btn('addPerson','＋ 联系人','primary');
   S.bindTools(tools);
   const scope=f.id&&get(f.id);
   if(f.mode==='可能共事')overlap();
-  const choices=persons.filter(p=>{
-   if(f.origin!=='全部资料'&&(f.origin==='初始导入'?personal(p.c):!personal(p.c)))return false;
+  function matchesMode(p){
    const former=p.jobs.filter(j=>j.r.current==='曾任职'&&(!scope||j.company===scope));
    const target=!scope||p.a===scope;
-   if(!match(label(p),p.c.title,p.c.pid,p.c.phone,p.c.mobile,...p.jobs.map(j=>j.r.employer),...p.edges.map(x=>x.p.c.name)))return false;
    if(f.mode==='直接认识')return target&&p.c.direct==='是'&&available(p);
    if(f.mode==='二度联系人')return target&&p.routes.length;
    if(f.mode==='可引荐')return target&&p.routes.some(x=>['愿意引荐','可代转'].includes(x.intro));
    if(f.mode==='曾任职')return former.length;
    if(f.mode==='可能共事')return former.some(j=>j.overlaps?.length);
    return target||p.jobs.some(j=>j.company===scope)
+  }
+  const choices=persons.filter(p=>{
+   if(f.origin!=='全部资料'&&(f.origin==='初始导入'?personal(p.c):!personal(p.c)))return false;
+   if((f.contactStatus&&f.contactStatus!=='全部'&&p.c.status!==f.contactStatus)||!matchesMode(p))return false;
+   if(!q)return true;
+   const {c,a}=p;
+   p.activity=activity(p,companyOnly);
+   const {latest,fallback,next,legacy}=p.activity;
+   return match(label(p),a.id,displayId(a.id),a.brand,...A(a.aliases),c.email,c.title,c.pid,c.phone,c.mobile,c.source,c.referrer,
+    c.focus,c.interests,c.notes,c.sourceRole,c.sourceTime,channel(p)?.[1],(latest||fallback)?.r.text,next?.title,legacy?.next,...p.jobs.map(j=>j.r.employer),...p.edges.map(x=>x.p.c.name))
   });
   function overlap(){
    const known=jobs.filter(j=>j.company&&j.r.start);
@@ -137,17 +276,25 @@
    }
   }
   choices.sort((a,b)=>Number(!!b.routes.length)-Number(!!a.routes.length));
+  const jobMode=['曾任职','可能共事'].includes(f.mode);
+  const help=jobMode?'任职年份重叠只表示可能共事。':['二度联系人','可引荐'].includes(f.mode)?'只显示双方已确认相识的路径，停联、离职及暂停对象不作推荐。':'';
+  root.classList.add('contact-list');
   root.innerHTML=(scope?'<div class="sale-choice">'+S.accountLink(scope)+btn('business:'+scope.id,'项目与合同')+btn('editPerson:'+scope.id,'当前企业联系人')+'</div>':'')+
-   '<p>任职经历只提供线索。二度路径要求已直接认识引荐人，且双方确认相识。停联、离职及暂停对象不作推荐。</p>'+
-   S.list(choices,p=>line('<strong>'+E(p.c.name||'未署名')+'</strong>'+'<small>'+E(p.c.title)+(p.c.title?' · ':'')+S.accountLink(p.a)+'</small>',
-    (p.c.direct==='是'?tag('直接认识'):'')+E(pathText(p))+
-    info(p.jobs.map(j=>j.r.current+' · '+(j.company?.name||j.r.employer)+(j.overlaps?.length?' 与 '+j.overlaps.join('、')+' 任职年份重叠，待核实':'')).join(' / ')||p.c.status),
-    btn('contactLog:'+p.key,'＋ 记跟进','tint')+btn('person:'+p.key,'联系人详情','tint')+btn('job:'+p.key,'＋ 任职')+btn('tie:'+p.key,'认识谁')),'人')
+   (help?'<p>'+help+'</p>':'')+
+   S.list(choices,p=>{
+    const {c,a}=p;
+    p.activity ||= activity(p,companyOnly);
+    const jobs=jobMode||scope&&p.a!==scope?p.jobs.map(j=>[j.r.current!=='待核实'&&j.r.current,j.company?.name||j.r.employer,j.overlaps?.length&&'与 '+j.overlaps.join('、')+' 任职年份重叠'].filter(Boolean).join(' · ')).join(' / '):'';
+    const caution=/停联|离职|退订|禁发|拒联|退信/.test(c.status)?tag(c.status,true):'';
+    return line(S.personButton(a,p.i)+caution+(c.title&&c.name?info(c.title):'')+'<small>'+S.accountLink(a)+'</small>',
+     contextLines(p)+(p.routes.length?info(pathText(p)):'')+(jobs?info(jobs):'')+(c.direct==='是'?info('直接认识'):''),
+     btn('contactLog:'+p.key,'＋ 记跟进','tint')+btn('contactEdit:'+p.key,'编辑联系人')+btn('tie:'+p.key,'添加关系','link'))
+   },'人')
  };
- Object.assign(S.actions,{job,tie,movePerson,person,editPerson:a=>openContacts(a),addPerson:()=>S.picker('新增联系人',a=>{openCard(a.id,'联系人');$('[data-add="contacts"]').click()}),
+ Object.assign(S.actions,{job,tie,movePerson,person,accountNetwork,contactEdit,personNew:a=>contactEdit(a),editPerson:a=>openContacts(a),addPerson:()=>S.filters.id&&isLive(S.filters.id)?S.openDestination('personNew',get(S.filters.id),[]):S.picker('新增联系人',a=>contactEdit(a)),
   network:a=>{close();go('network');if(a){S.filters.id=a.id;S.filters.origin='全部资料';render()}},
   scopeNet:()=>S.picker('企业人脉',S.actions.network),
-  direct:async(a,i)=>{const p={a,i:+i},edits=new Map();contactPatch(p,{direct:a.contacts[i].direct==='是'?'否':'是'},edits);await flush(edits,p)}
+  direct:async(a,i)=>{const p={a,i:+i},edits=new Map();contactPatch(p,{direct:a.contacts[i].direct==='是'?'否':'是'},edits);await flush(edits,p,true)}
  });
  S.peopleIndex=index
 })(Sales);
@@ -185,8 +332,8 @@
   return '<details class="assessment"><summary>'+E('L'+x.at+' · '+x.person+' / '+x.issue+' · '+x.stance)+'</summary><div class="proof">'+E(quote)+'</div>'+
    grid(input('at','原文行号',x.at,'number'),input('person','说话人',x.person),input('issue','议题',x.issue),
     input('ppvc','PPVC 角色',x.ppvc),input('role','可能角色',x.role),input('stance','立场',x.stance),input('authority','实际权限',x.authority),
-    input('source','依据类型',x.source,['分析假设','本人明说','他人转述','已核实','未知']),input('state','进展',x.state,['待确认','已确认','已解决','存在分歧']),
-    input('interest','业务诉求与顾虑',x.interest,'area'),input('question','需要核实的问题',x.question,'area'))+
+    input('source','依据类型',x.source,['分析假设','本人明说','客户本人表达','他人转述','我方判断','已核实','未知']),input('state','进展',x.state,['待确认','已确认','已解决','存在分歧']),
+    input('support','推动行为',x.support,['','表达认可','愿意引荐','已引荐','提供内部资料','组织关键会议','待核实']),input('interest','业务诉求与顾虑',x.interest,'area'),input('question','需要核实的问题',x.question,'area'))+
    '<button type="button" class="link locate-line">定位原文</button><button type="button" class="flat removeAssessment">移除此判断</button></details>'
  }
  // One activity, one set of inputs and a single save. Moving between panes never
@@ -194,7 +341,7 @@
  function meetingPanes(r){
   return '<section data-log-pane="review" hidden><div class="review-layout"><div>'+
    grid(input('category','会议类型',r.category,['','初访','需求调研','方案演示','技术评估','商务谈判','其他']),
-    input('question','我的提问',r.question,'area'),input('reply','客户原话与反馈',r.reply,'area'),
+    input('ownVerified','本人发言核对',r.ownVerified,['','已核对本人原话','待核对','非本人']),input('question','我的提问',r.question,'area'),input('reply','客户原话与反馈',r.reply,'area'),
     input('strength','做得好的地方',r.strength,'area'),input('improve','遗漏与下次改进',r.improve,'area'))+
    '</div><div class="review-source"><div class="between"><strong>会议原文</strong>'+
    '<div class="line"><button type="button" id="quoteReply" class="tint" title="在右侧选中客户原话，追加到反馈中" disabled>选中原文填入反馈</button>'+
@@ -252,7 +399,10 @@
   function candidates(){
    const speakers=new Map(attachment.speakers().map(x=>[x.label,x]));
    return analyze(box.value).filter(x=>!['self','team'].includes(speakers.get(x.person)?.role))
-    .map(x=>({...x,person:speakers.has(x.person)?S.speakerName(speakers.get(x.person)):x.person}))
+    .map(x=>{
+     const who=speakers.get(x.person);
+     return {...x,person:who?S.speakerName(who):x.person,...(who?.role==='customer'?{}:{source:'分析假设',stance:'待核实',role:'身份待核',support:'待核实'})}
+    })
   }
   // Previewing a match never creates an assessment or marks the form dirty.
   function count(){
@@ -409,7 +559,7 @@
   for(let r of logs){
    const m=await request('read',{id:r.meeting});if(m.missing)missing++;
    const state=m.missing?'原文缺失':A(m.analysis).length?m.analysis.length+' 条判断':'待补充判断';
-   notes.push('<div class="compared-note">'+info(r.date)+'<span>'+E(r.text)+'</span>'+info(state)+'</div>');
+   notes.push('<div class="compared-note">'+info(r.date)+S.logLink(a,r)+info(state)+'</div>');
    const raw=(m.text||'').split('\n');for(let x of A(m.analysis)){
     const k=x.issue+' · '+x.person;
     if(!groups.has(k))groups.set(k,[]);
@@ -418,12 +568,12 @@
   }
   return info('已关联 '+logs.length+' 场会议 · 缺失原文 '+missing+' 份。以下仅显示已保存的记录。')+
    '<div class="comparison">'+notes.join('')+'</div>'+
-   ([...groups].map(([k,items])=>'<h3>'+E(k)+'　'+tag(items.at(-1).state,items.at(-1).state!=='已解决')+'</h3>'+items.map((x,n)=>line(E(x.date)+info(x.source+' · L'+x.at),E((n&&items[n-1].stance!==x.stance?items[n-1].stance+' → ':'')+x.stance+' · '+(x.ppvc||x.role)+' · '+x.interest)+info(x.quote)+info(x.question),inline?'':btn('meeting:'+a.id+':'+a.logs.indexOf(x.r),'核对原文'))).join('')).join('')||'<p>该商机下还没有保存过决策链判断。</p>')
+   ([...groups].map(([k,items])=>'<h3>'+E(k)+'　'+tag(items.at(-1).state,items.at(-1).state!=='已解决')+'</h3>'+items.map((x,n)=>line(E(x.date)+info([x.source,'L'+x.at,x.support,x.authority].filter(Boolean).join(' · ')),E((n&&items[n-1].stance!==x.stance?items[n-1].stance+' → ':'')+x.stance+' · '+(x.ppvc||x.role)+' · '+x.interest)+info(x.quote)+info(x.question),inline?'':btn('meeting:'+a.id+':'+a.logs.indexOf(x.r),'核对原文'))).join('')).join('')||'<p>该商机下还没有保存过决策链判断。</p>')
  }
  async function compare(a,i){
-  const d=a.deals[i],origin=$('#content'),body=await compareBody(a,d);
-  if(origin!==$('#content')||$('#overlay').hidden)return;
-  form(d.name+' · 商机决策链 · 跨会议对比',body,null,'',1000)
+  const d=a.deals[i],origin=form(d.name+' · 商机决策链 · 跨会议对比',info('正在读取关联会议…'),null,'',1000);
+  try{$('.sales',origin).innerHTML=await compareBody(a,d)}
+  catch(e){$('.sales',origin).textContent='读取失败 · '+e.message}
  }
  const openAt=tab=>async(a,i)=>S.quickLog(a,+i,'',-1,tab);
  Object.assign(S.actions,{meeting:openAt('raw'),review:openAt('review'),chain:openAt('chain'),linkProject:openAt('project'),compare,
