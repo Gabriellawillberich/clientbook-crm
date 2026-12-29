@@ -17,8 +17,9 @@ RKEY={v:k for k,v in KEY.items()}
 LISTS={'tags','sources','aliases','review','related','oldIds','signedRefs'}
 BODY={'tasks':'待办','logs':'跟进','contacts':'联系人','systems':'业务系统明细','news':'企业动态','notes':'笔记'}
 TABLES={
- 'contacts':('name title phone mobile email status source notes pid direct origin','姓名 职位 电话 手机 邮箱 状态 来源 备注 人员ID 直接联系 记录归属'),
- 'deals':('uid name kind stage amount currency due owner risk product base source events next date quotes','编号 项目 类型 阶段 金额 币种 预计日期 关键人 障碍 产品 关联合同 来源跟进 变化记录 下次行动 行动日 多年报价'),
+ 'contacts':('name title phone mobile email status source notes pid direct origin referrer focus interests sourceRole sourceTime','姓名 职位 电话 手机 邮箱 状态 来源 备注 人员ID 直接联系 记录归属 渠道或介绍人 主要关注点 个人信息与爱好 原始角色 原始时间'),
+ 'feedbacks':('uid activity project label promised remind state reply answer events','编号 来源跟进 商机 等待事项 客户约定 提醒我 状态 反馈或原因 回复跟进 处理历史'),
+ 'deals':('uid name kind stage amount currency due owner risk product base source events next date quotes dueLog delay approval checklist reviewAt closedAs unit reason sponsor confirmedAt','编号 项目 类型 阶段 金额 币种 预计日期 关键人 障碍 产品 关联合同 来源跟进 变化记录 下次行动 行动日 多年报价 日期变化 延期原因 审批联系人 推进条件 复查日 关闭分类 使用主体 关闭原因 需求发起人 需求确认日'),
  'agreements':('uid name number signed start expiry status users lines deal risk','编号 合同名称 合同号 签约日 生效日 到期日 状态 使用单位 明细 成交商机 风险'),
  'jobs':('uid pid company employer title start end current source verified status','编号 人员ID 企业ID 企业 职务 开始 结束 在职 来源 核实日 可信度'),
  'ties':('uid pid other relation confirmed intro scope verified notes','编号 介绍人 对方 关系 已核实 引荐意愿 适用事项 核实日 说明'),
@@ -26,10 +27,10 @@ TABLES={
  'receipts':('uid activity target version external status confirmed by batch error account','编号 跟进ID 系统 版本 回执 结果 确认时间 经办 批次 信息 目标企业'),
  'systems':('type vendor product scope status date expiry notes','类型 厂商 产品 范围 状态 核实日期 到期日 备注'),
  'news':('date type title url verified read published origin','日期 类别 标题 链接 已核实 已读 发布日期 来源')}
-BODY.update(deals='商机',agreements='签约合同',jobs='任职经历',ties='人脉关系',signals='增购信号',receipts='登记历史')
+BODY.update(feedbacks='反馈事项',deals='商机',agreements='签约合同',jobs='任职经历',ties='人脉关系',signals='增购信号',receipts='登记历史')
 def is_account(uid):return bool(re.fullmatch(r'GA-[A-Za-z0-9]{1,35}|[0-9]{6,12}',uid or ''))
-LOG_KEYS='category sourcePerson sourceLabel question reply strength improve uid kind channel participants people project response outcome summary required target external status version sentVersion sentBatch externalId confirmed error meeting sourceKey createdAt updatedAt due next identity batch origin bdWait'.split()
-TASK_KEYS='time uid activity sourceKey project origin'.split()
+LOG_KEYS='category sourcePerson sourceLabel question reply strength improve uid kind channel participants people project response outcome summary required target external status version sentVersion sentBatch externalId confirmed error meeting sourceKey createdAt updatedAt due next identity batch origin bdWait fit intent buyingDate ownVerified referral fitNote'.split()
+TASK_KEYS='time uid activity sourceKey project origin planned'.split()
 ALLOWED=set(KEY)|set(BODY)|{'custom'}
 BOARDKEY={'id':'id','name':'名称','mode':'类型','sections':'分区','pinned':'置顶','archived':'归档','expiry':'到期日','rule':'筛选条件','exclude':'排除ID'}
 class Conflict(ValueError): pass
@@ -60,7 +61,7 @@ def clean(a):
    if not isinstance(v,list):raise ValueError('请检查 '+BODY[k]+' 格式')
    fields=TABLES[k][0].split() if k in TABLES else (['date','title','done']+TASK_KEYS if k=='tasks' else ['date','text']+LOG_KEYS)
    out[k]=[{f:(row.get(f) in (1,True,'true','是','1') if f in ['done','verified','read'] else valstr(row.get(f,''))) for f in fields} for row in v if isinstance(row,dict)]
- for k in ['tasks','logs','contacts','deals','agreements','jobs','ties','signals','receipts']:
+ for k in ['tasks','logs','contacts','deals','agreements','jobs','ties','signals','receipts','feedbacks']:
   seen=set()
   for r in out.get(k,[]):
    key='pid' if k=='contacts' else 'uid'
@@ -69,7 +70,7 @@ def clean(a):
     if not re.fullmatch('[A-Za-z0-9_-]{1,72}',uid) or uid in seen:raise ValueError(BODY[k]+'编号重复或无效')
     seen.add(uid)
    if k in ['tasks','logs','contacts']:
-    for f in (LOG_KEYS if k=='logs' else TASK_KEYS if k=='tasks' else ['pid','direct','origin']):
+    for f in (LOG_KEYS if k=='logs' else TASK_KEYS if k=='tasks' else ['pid','direct','origin','referrer','focus','interests','sourceRole','sourceTime']):
      if not r.get(f):r.pop(f,None)
  if not out.get('name'):raise ValueError('请填写抬头名称')
  return out
@@ -203,7 +204,7 @@ def emit(a,old='',changed=None):
  head=(head.rstrip()+'\n' if head.strip() else '')+''.join(k+': '+dump(v)+'\n' for k,v in attrs.items())
  for k,title in BODY.items():
   if k not in changed:continue
-  if k in ('deals','agreements','jobs','ties','signals','receipts') and not a.get(k) and title not in sections(body):continue
+  if k in ('deals','agreements','jobs','ties','signals','receipts','feedbacks') and not a.get(k) and title not in sections(body):continue
   frag=render_body(k,a.get(k,'' if k=='notes' else []))
   fields=sections(body)
   if title in fields:

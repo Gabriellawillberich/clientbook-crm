@@ -101,7 +101,7 @@ def meeting(store,d):
             raise ValueError('请同时保存跟进')
         a=store.get(d['account'],d['rev'])
         if not is_account(a['id']) or a['trash'] or not d['rev']:raise Conflict('请核对企业')
-        ch={k:v for k,v in d['changes'].items() if k in ('logs','contacts','tasks','deals')}
+        ch={k:v for k,v in d['changes'].items() if k in ('logs','contacts','tasks','deals','feedbacks')}
         r=next((r for r in ch['logs'] if r.get('uid')==d['activity']),None)
         text=d.get('text')
         if not r or not isinstance(text,str) or not text.strip():raise ValueError('请填写会议原文')
@@ -124,7 +124,7 @@ def meeting(store,d):
             lines.append('- '+enc(x['label'])+' → '+enc(' · '.join(filter(None,parts)) or '待核对'))
         if meta['analysis']:lines.extend(['','## 决策链与待核实事项'])
         for x in meta['analysis']:
-            lines.append('- L'+enc(x.get('at'))+' '+ ' · '.join(enc(x.get(k)) for k in ('person','issue','ppvc','role','authority','stance','source','state','interest','question')))
+            lines.append('- L'+enc(x.get('at'))+' '+ ' · '.join(enc(x.get(k)) for k in ('person','issue','ppvc','role','authority','stance','support','source','state','interest','question')))
         lines.extend(['','<!--meeting '+dump(meta).replace('<',r'\u003c').replace('>',r'\u003e')+' -->','','## 逐字稿',text])
         atomic(path,'\n'.join(lines).encode())
         try:

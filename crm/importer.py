@@ -171,7 +171,7 @@ def contact(name, title, email, source, *, phone="", mobile="", status="正常",
                 status=status, source=source, notes=notes)
 
 
-def habi_number(td, stats):
+def legacy_contacts_number(td, stats):
     """Use only the literal phone groups, never the arithmetic result or eval."""
     raw = text(td.text_content()).removeprefix("'")
     literal = td.get("x:fmla", "")
@@ -347,7 +347,7 @@ def hr(path):
                      industry=r[0], contacts=[c], im="钉钉" if "企业内是否正在使用钉钉IM：是" in info else "")
 
 
-def habi(path, stats):
+def legacy_contacts(path, stats):
     data = path.with_suffix(".files") / "sheet001.htm"
     if not path.exists() or not data.exists():
         raise ValueError("历史通讯录 需同时保留 .xls 入口文件和同名 .files/sheet001.htm。")
@@ -375,7 +375,7 @@ def habi(path, stats):
         elif not r[14] or r[14].isdigit():
             hold = "历史通讯录 企业名称待核实"
         v = stats["电话待核"]
-        phone, mobile = (habi_number(row[k], stats) for k in (9, 10))
+        phone, mobile = (legacy_contacts_number(row[k], stats) for k in (9, 10))
         rawcity = r[5].split("/")[0]
         city = cities.get(fold(rawcity), rawcity)
         if not re.fullmatch(r"[\u3400-\u9fffA-Za-z '\-]{2,28}", city):
@@ -524,7 +524,7 @@ def suppress_conflicts(accounts, unmatched, stats):
 def build(root):
     stats = Counter()
     rows, report, provenance = [], {}, {}
-    for source, parser in zip(SOURCES, (projects, ai4m, prospects, orders, hr, habi)):
+    for source, parser in zip(SOURCES, (projects, ai4m, prospects, orders, hr, legacy_contacts)):
         fp = root / SOURCES[source]
         group = list(parser(fp, stats)) if source == "历史通讯录" else list(parser(fp))
         if not group:
@@ -575,4 +575,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-

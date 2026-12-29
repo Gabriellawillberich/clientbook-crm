@@ -1,0 +1,165 @@
+// Run from the workspace root with Node and jsdom 26 available.
+// The local Python bridge uses a disposable vault. No network or browser profile is needed.
+const {JSDOM}=require('jsdom'),fs=require('fs'),assert=require('node:assert/strict');
+const server=require('node:child_process').spawn('python3',['-B','crm/tests/meeting_fixture.py'],{stdio:['pipe','pipe','inherit']});
+const callbacks=[];
+require('readline').createInterface({input:server.stdout,crlfDelay:Infinity}).on('line',s=>callbacks.shift()(JSON.parse(s)));
+const dom=new JSDOM(fs.readFileSync('crm/static/index.html','utf8').replaceAll(' defer src=',' defer data-path='),{runScripts:'dangerously',url:'http://127.0.0.1:17862/'});
+const w=dom.window,d=w.document,$=s=>d.querySelector(s),all=s=>[...d.querySelectorAll(s)],click=s=>{assert.ok($(s),s);assert.equal($(s).disabled,false,s);$(s).click()},run=s=>w.eval(s);
+const ev=(e,name)=>e.dispatchEvent(new w.Event(name,{bubbles:true}));
+const input=(s,v)=>{const b=$(s);assert(b,s);b.value=v;ev(b,'input');ev(b,'change')};
+const field=k=>'#content [data-x="'+k+'"]';
+const delay=n=>new Promise(r=>setTimeout(r,n));
+const wait=async fn=>{for(let i=0;i<500;i++){if(fn())return;await delay(10)}throw Error('timeout '+fn+' '+$('#toast').textContent+' '+$('#status').textContent)};
+const go=k=>click('[data-act="go:'+k+'"]'),close=()=>click('#dismiss'),saved=async()=>{click('#ok');await wait(()=>$('#overlay').hidden)};
+const changes=[],errors=[],confirms=[];
+const serverCall=(path,body)=>new Promise(resolve=>{callbacks.push(resolve);server.stdin.write(JSON.stringify([path,body])+'\n')});
+w.fetch=async(path,opts={})=>{const b=JSON.parse(opts.body||'null');const out=await serverCall(path,b);if(opts.body)changes.push({path,b});return {ok:!out.error,json:async()=>out}};
+w.TextDecoder=TextDecoder;w.confirm=m=>{confirms.push(m);return true};w.HTMLElement.prototype.scrollTo=()=>{};w.HTMLElement.prototype.scrollIntoView=()=>{};
+w.addEventListener('error',e=>{errors.push(e.error);console.log(e.error)});
+for(let s of all('script[data-path]')){let t=d.createElement('script');t.textContent=fs.readFileSync('crm/static/'+s.dataset.path,'utf8');d.head.append(t)}
+(async()=>{
+ await wait(()=>run('companies.length===2'));
+ const id=run('companies.find(a=>a.name.startsWith("甲")).id'),get=()=>run('get("'+id+'")'),act=(k,i)=>click('#stage [data-sale="'+k+':'+id+(i==null?'':':'+i)+'"]');
+ const S=run('Sales'),dt=run('today()');
+ const action=(name,root='#content')=>click(root+' [data-sale^="'+name+':"]');
+ const back=()=>{assert.equal($('#detailBack').hidden,false);click('#detailBack')};
+ const current=()=>$('#detailTitle').textContent;
+ const set=async patch=>{w.patchData=patch;await run('save(get("'+id+'"),window.patchData)')};
+ const home=()=>click('tr[data-id="'+id+'"] .account-link');
+ await set({news:[{title:'开设分部',date:dt,type:'扩张投产',read:false,verified:true}],agreements:[{name:'年度合同',signed:dt,uid:'CT-1',status:'已签约',lines:'[]'}],review:['需查地址']});
+ go('all');home();assert(!$('[data-pane="概览"]').hidden);
+ const first=$('#content');first.scrollTop=56;
+ action('overview','.client-grid');assert.match(current(),/项目1/);
+ action('taskNew');assert.equal($(field('project')).value,'OP-1');
+ input(field('title'),'安排审批');click('#ok');
+ await wait(()=>current().includes('项目1')&&$('#content').textContent.includes('安排审批'));
+ back();assert.match($('.client-home').textContent,/安排审批/);assert.equal($('#content').scrollTop,56);
+ click('[data-tab="资料"]');input('#basic [data-f="city"]','苏州');const draft=$('#content');
+ click('[data-tab="概览"]');action('overview','.client-grid');assert(!$('#draftNote').hidden);
+ action('log','.sale-line');assert($('#ok').disabled);back();back();assert.equal($('#content'),draft);
+ assert.equal($('#basic [data-f="city"]').value,'苏州');assert.equal(confirms.length,0);
+ const prev=JSON.stringify(get().logs);await saved();assert.equal(get().city,'苏州');assert.equal(prev,JSON.stringify(get().logs));
+ console.log('PASS 档案及商机返回位置、保存子记录刷新、父草稿锁定、只写变更栏目');
+ go('today');assert($('.wb-row'));const n=get().tasks.findIndex(t=>t.title==='安排审批');
+ act('taskLog',n);assert.equal($(field('project')).value,'OP-1');assert($('.task-origin').textContent.includes('安排审批'));
+ click('.task-origin input');input(field('text'),'已提交审批');await saved();
+ assert(get().tasks[n].done);assert.equal(get().logs.at(-1).project,'OP-1');
+ assert(!$('#stage').textContent.includes('安排审批'));
+ act('taskEdit',0);action('log');assert($(field('text')).value.includes('商谈0'));back();
+ input(field('title'),'二次核对');await saved();assert($('#stage').textContent.includes('二次核对'));
+ console.log('PASS 待办带入商机、勾选完成、来源跟进双向联动');
+ go('network');act('person',0);action('contactEdit');input(field('title'),'招聘经理');click('#ok');
+ await wait(()=>$('.person-info')?.textContent.includes('招聘经理'));action('contactLog');assert($('[data-part="0"]').checked);
+ input(field('text'),'联系人沟通');click('#ok');await wait(()=>$('.person-info')&&$('#content').textContent.includes('联系人沟通'));close();
+ go('all');click('tr[data-id="'+id+'"] .people-cell .entity-name');assert($('.person-info'));close();
+ click('#findAll');assert(!$('#ok'));input('[data-find]','张经理');await wait(()=>$('.find-hit'));click('[data-kind="联系人"]');click('.find-hit');assert.match(current(),/张经理/);back();assert.equal($('[data-find]').value,'张经理');close();
+ console.log('PASS 联系人定向编辑、跟进预选、参与记录、全局查找与返回');
+ go('news');click('[data-gx="scope:未读"]');assert.equal($('[data-gx-status]').value,'未读');
+ click('[data-gx="scope:企业"]');assert.equal($('[data-gx-status]').value,'');
+ act('newsLog',0);assert.match($(field('sourceLabel')).value,/开设分部/);assert.equal($(field('text')).value,'');close();
+ act('newsItem',0);assert.equal($('#content [name=title]').value,'开设分部');action('profile','#detailScope');back();assert.equal($('#content [name=title]').value,'开设分部');close();
+ act('newsTask',0);assert.match($(field('title')).value,/开设分部/);input(field('project'),'OP-2');await saved();
+ assert.equal(get().tasks.at(-1).project,'OP-2');assert(get().news[0].read);
+ go('pool');act('contract',0);assert.equal($(field('name')).value,'年度合同');close();
+ act('business');action('renewFrom');assert.equal($(field('base')).value,'CT-1');back();close();
+ click('[data-sale="poolFilter::已填签约日"]');assert.equal($('#bar [data-x=select]').value,'已填签约日');act('contract',0);close();
+ const other=run('companies.find(a=>a.name==="没有商机").id'),otherRev=()=>run('get("'+other+'").rev'),beforeRev=otherRev();
+ click('[data-sale=newContract]');click('[data-company="'+other+'"]');assert($('#agreement'));assert(!$('#overlay').hidden);close();
+ await wait(()=>!$('[data-sale=newContract]').disabled);assert.equal(otherRev(),beforeRev);assert.equal(run('Sales.entries(get("'+other+'")).length'),0);
+ click('[data-sale=newContract]');click('[data-company="'+other+'"]');input(field('name'),'销售合同');click('#addProduct');input(field('product'),'招聘');click('#ok');
+ await wait(()=>otherRev()!==beforeRev&&$('#content').textContent.includes('合作情况'));close();
+ click('[data-sale="poolFilter::全部"]');assert(!$('#stage').textContent.includes('undefined'));assert.equal(run('Sales.entries(get("'+other+'")).length'),1);
+ console.log('PASS 取消签约不写档案、保存后入池、按签约日筛选');
+ go('reports');click('[data-sale=reportFiles]');assert($('#content [data-sale=reportCSV]'));click('#content [data-sale=jsonOut]');assert($('#jsonPreview'));
+ assert.equal(JSON.parse($('#jsonPreview').textContent).items.length,0);close();
+ {
+  const before=get().logs,prior=run('day(-10)');
+  const raw='对方想先试用 <两周> & 再评估。\n请采购一起看。',summary='已约定下周试用。';
+  const extra=(text,props)=>({date:dt,kind:'对客沟通',text,channel:'电话',project:'OP-1',...props});
+  await set({logs:[...before,
+   extra('这条原文不外发',{date:dt+' 09:30',summary,improve:'私密复盘'}),
+   extra(raw,{date:dt+' 11:30',summary:'   ',next:'远期待办',participants:'内部参与人'}),
+   extra(raw,{date:dt+' 15:30'}),extra('过期内容',{date:prior,outcome:'确认需求'}),
+   extra('初始导入文字',{origin:'seed'}),extra('内部讨论',{kind:'内部工作'}),
+   extra('批量邮件正文',{kind:'批量触达'}),extra('未核文字',{kind:'待归类'})]});
+  const rev=get().rev,posts=changes.length;
+  const range={from:dt,to:dt,project:'OP-1',channel:'电话'};
+  for(const style of ['日报','周报','月报','季报','年报','区间总结']){
+   const report=S.report({...range,style}),body=report.body.join('\n');
+   assert.deepEqual(Array.from(report.notes,x=>x.text),[raw,raw,summary]);
+   assert.equal(body.split(raw).length,3);assert(body.includes(summary));assert(body.includes('项目1｜'+dt+' 15:30 · 电话'));
+   assert.doesNotMatch(body,/过期内容|初始导入文字|内部讨论|批量邮件正文|未核文字|远期待办|内部参与人|这条原文不外发|私密复盘|确认需求/)
+  }
+  const copied=[];
+  w.navigator.clipboard={writeText:async text=>copied.push(text)};
+  const omit='[data-include="'+id+':ACT-1"]';
+  if(!$(omit))click('[data-sale=next]');
+  click(omit);input('#bar [data-x=style]','日报');input('#bar [data-x=style]','周报');
+  click('[data-sale=reportOut]');
+  const weekly=$('#reportText').value;
+  assert.match(weekly,/^周报/);assert(weekly.includes('商谈0')&&weekly.includes('商谈2'));
+  assert.doesNotMatch(weekly,/商谈1|摘要待补|前期信息不足|暂无|上期最近|待确认|待补|二次核对|预算如何|远期待办|这条原文不外发/);
+  assert.equal(weekly.match(/首次到访\d+/g).length,42);
+  const draft=weekly+'\n\n补充汇报';
+  input('#reportText',draft);click('#copyReport');assert.equal(copied.at(-1),draft);
+  let file,pages;
+  w.Blob=Blob;w.URL.createObjectURL=b=>{file=b;return 'blob:test'};w.URL.revokeObjectURL=()=>{};
+  w.HTMLAnchorElement.prototype.click=()=>{};
+  click('#reportMD');assert.equal(await file.text(),'# '+draft);
+  w.HTMLCanvasElement.prototype.getContext=()=>({measureText:()=>({width:16})});
+  w.print=()=>{pages=all('#printview .report-body').map(b=>b.textContent)};
+  click('#asPDF');assert(pages.length>1);assert($('#printview').hidden);
+  assert(pages.every(p=>p.split('\n').length<=22));
+  assert.equal(pages.join('\n').replace(/\n+/g,'\n'),draft.replace(/\n+/g,'\n'));
+  click('#copyMode');const boxes=all('.report-notes textarea');
+  assert.equal(boxes.length,S.report(S.filters).sales.length);
+  assert.equal(boxes.filter(b=>b.value===raw).length,2);
+  assert(!boxes.some(b=>b.value==='商谈1'||b.value==='这条原文不外发'));
+  const index=boxes.findIndex(b=>b.value===summary),copy='[data-copy-note="'+index+'"]';
+  click(copy);await wait(()=>$(copy).textContent==='已复制');assert.equal(copied.at(-1),summary);
+  boxes[index].value='仅给公司 CRM 的文字';ev(boxes[index],'input');assert.equal($(copy).textContent,'复制本条');
+  click('#fullMode');assert.equal($('#reportText').value,draft);click('#copyMode');click(copy);
+  assert.equal(copied.at(-1),'仅给公司 CRM 的文字');
+  w.navigator.clipboard=undefined;click(copy);
+  assert.equal(d.activeElement,boxes[index]);assert.equal(boxes[index].selectionStart,0);assert.equal(boxes[index].selectionEnd,boxes[index].value.length);
+  assert.equal(get().rev,rev);assert.equal(changes.length,posts);close();
+  input('#query','一个不存在的跟进');await wait(()=>run('q')==='一个不存在的跟进');
+  click('[data-sale=reportOut]');assert.equal($('#reportText').value,'');assert($('#copyReport').disabled);
+  click('#copyMode');assert.equal(all('[data-copy-note]').length,0);close();
+  input('#query','');await wait(()=>!run('q'));
+  if(!$(omit))click('[data-sale=next]');
+  click(omit);if(S.offset)click('[data-sale=prev]');
+  await set({logs:before});
+  console.log('PASS 报告按发生时间逐条列出摘要和随手记录，跨页勾选、独立复制、隐私边界和原记录保护')
+ }
+ click('[data-sale="metric::待核"]');assert.equal(all('[data-include]').length,0);click('[data-sale="metric::全部"]');
+ click('[data-sale="metric::企业"]');assert.equal(all('[data-include]').length,2);click('[data-sale="metric::全部"]');
+ click('#stage [data-sale="timeline:'+id+':OP-1"]');assert(!$('#content').textContent.includes('商谈3'));close();
+ click('[data-include]');assert.equal(S.excluded.size,1);go('meetings');
+ input('#bar [data-x="deal"]','未关联');click('[data-sale=next]');assert.equal(S.offset,1);go('growth');click('[data-sale="growthMetric::会议"]');
+ assert.equal(all('#stage [data-sale^="review:"]').length,40);click('[data-sale="growthMetric::已核对问答"]');assert.equal(all('#stage [data-sale^="review:"]').length,0);
+ click('#growthRows [data-sale="growthMetric::对客沟通"]');go('meetings');
+ assert.equal(S.offset,1);assert.equal($('#bar [data-x="deal"]').value,'未关联');go('reports');assert.equal(S.excluded.size,1);
+ console.log('PASS 动态转待办、合同续约、报告钻取、筛选与翻页恢复');
+ go('review');click('[data-act="stat:check"]');home();close();click('#preferences');assert(!$('#prefs').hidden);click('[data-act="backSettings"]');assert.equal(run('current'),'review');
+ go('trash');assert.match($('#stage').textContent,/暂无记录/);
+ go('bd');click('[data-sale="lane::active"]');act('overview',0);action('compare');await wait(()=>$('.compared-note'));action('log','.compared-note');back();back();assert.match(current(),/项目1/);close();
+ console.log('PASS 待整理、设置返回、回收站、跨会议证据回查');
+ go('today');click('[data-sale=newTask]');input(field('search'),'春山澄光智能制造有限公司');click('[data-create]');
+ await wait(()=>$('#rowForm'));assert.equal($('#rowForm [data-f="name"]').value,'春山澄光智能制造有限公司');
+ input('#newGroups','重点制造客户');click('#ok');await wait(()=>$(field('title'))&&current().includes('安排待办'));
+ assert.match($('#detailScope').textContent,/春山澄光/);input(field('title'),'预约新企业演示');await saved();
+ const newID=run('companies.find(a=>a.name.includes("春山")).id');
+ const panel=run('boards.find(p=>p.name==="重点制造客户").id');go(panel);click('[data-act=board]');click('[data-card="'+newID+'"] .account-link');
+ assert($('#content').textContent.includes('预约新企业演示'));close();assert($('.board'));
+ go('all');home();click('[data-tab="跟进"]');
+ const notEdited=JSON.stringify(get().logs);input('[data-list=tasks] [data-f=title]','仅调整时间');await saved();
+ assert.equal(notEdited,JSON.stringify(get().logs));assert(!('logs' in changes.filter(x=>x.path==='/api/mass').at(-1).b.items[0].changes));
+ await set({contacts:[...get().contacts,{name:'旧联系人'}]});go('network');act('person',1);action('contactEdit');
+ input(field('title'),'采购负责人');click('#ok');await wait(()=>$('.person-info')?.textContent.includes('采购负责人'));
+ assert.match(current(),/旧联系人/);close();
+ console.log('PASS 原来没有编号的联系人首次编辑后仍能返回本人');
+ console.log('PASS 新增企业继续安排待办、归入面板、看板回查、单独修改待办保留原跟进');
+ assert.equal(errors.length,0);
+})().catch(e=>{console.error(e,$('#toast')?.textContent);process.exitCode=1}).finally(()=>{w.close();server.once("exit",()=>process.exit(process.exitCode||0));server.stdin.end()});
