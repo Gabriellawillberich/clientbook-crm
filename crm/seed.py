@@ -64,4 +64,3 @@ def main(src,install=False):
  snapshot()
  print('已写入并创建本机备份')
 if __name__=='__main__':main(sys.argv[1],'--install' in sys.argv)
-

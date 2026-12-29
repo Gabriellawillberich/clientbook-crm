@@ -33,4 +33,3 @@ if __name__=='__main__':
  else:
   threading.Thread(target=wait_for_service,daemon=True).start()
   server.main()
-

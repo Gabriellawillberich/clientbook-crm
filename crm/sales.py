@@ -73,13 +73,17 @@ def validate_quotes(raw):
         assert_valid=isinstance(options,list) and len(options)<=30
         if not assert_valid: raise ValueError()
         years=set()
+        primary=0
         for option in options:
             if not isinstance(option,dict): raise ValueError()
             term=str(option.get('years',''))
             if not re.fullmatch(r'[1-9][0-9]?',term) or term in years: raise ValueError()
             years.add(term)
-            for key in ('amount','arr'):
-                if key=='arr' and option.get(key) in ('',None): continue
+            if 'primary' in option and not isinstance(option['primary'],bool):raise ValueError()
+            primary+=int(option.get('primary') is True)
+            if primary>1:raise ValueError()
+            for key in ('amount','arr','fee'):
+                if key!='amount' and option.get(key) in ('',None): continue
                 if not re.fullmatch(r'[0-9]{1,13}(?:\.[0-9]{1,2})?',str(option.get(key,''))):
                     raise ValueError()
     except (TypeError, ValueError):
@@ -88,7 +92,7 @@ def validate_quotes(raw):
 def prepare(old,ch):
     """Called within Store.change. Never rewrite untouched company notes."""
     for key,prefix in [('logs','ACT'),('tasks','TSK'),('contacts','PER'),('deals','OP'),
-                       ('agreements','CT'),('jobs','JOB'),('ties','REL'),('signals','SIG')]:
+                       ('agreements','CT'),('jobs','JOB'),('ties','REL'),('signals','SIG'),('feedbacks','WAIT')]:
         if key not in ch:
             continue
         rows=ch[key]=deepcopy(ch[key])
@@ -100,6 +104,10 @@ def prepare(old,ch):
             prev=before.get(r[idkey])
             if prev and prev.get('origin')=='seed':
                 r['origin']='seed'
+            if key=='contacts' and prev:
+                # Older editors may submit only the original contact columns.
+                for field in ('referrer','focus','interests','sourceRole','sourceTime'):
+                    if field in prev:r.setdefault(field,prev[field])
             if key=='logs':
                 if not r.get('text','').strip():
                     raise ValueError('请填写沟通内容')
@@ -115,11 +123,15 @@ def prepare(old,ch):
                 if r!=prev:r['updatedAt']=now()
             if key=='deals':
                 validate_quotes(r.get('quotes'))
+                from commitments import deal_history
+                deal_history(r,prev)
             if key=='deals' and (prev or {}).get('stage')!=r.get('stage'):
                 events=json.loads((prev or {}).get('events') or r.get('events') or '[]')
-                events.append(dict(day=iso(),stage=r.get('stage',''),was=(prev or {}).get('stage','')))
+                events.append(dict(day=iso(),stage=r.get('stage',''),was=(prev or {}).get('stage',''),closedAs=r.get('closedAs','') if r.get('stage')=='已关闭' else ''))
                 r['events']=dump(events)
     sync_projects(old,ch)
+    from commitments import sync
+    sync(old,ch)
     if ch.get('stage')=='已签约' and not ch.get('agreements',old.get('agreements')):
         ch['agreements']=[dict(uid=new_id('CT'),name='签约资料待补',status='已签约')]
     if 'agreements' in ch:
