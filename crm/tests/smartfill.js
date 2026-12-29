@@ -1,0 +1,166 @@
+// Run from the workspace root with Node and jsdom 26 available.
+// The local Python bridge uses a disposable vault. No network or browser profile is needed.
+const {JSDOM}=require('jsdom'),fs=require('fs'),assert=require('node:assert/strict');
+const server=require('node:child_process').spawn('python3',['-B','crm/tests/meeting_fixture.py'],{stdio:['pipe','pipe','inherit']});
+const callbacks=[];
+require('readline').createInterface({input:server.stdout,crlfDelay:Infinity}).on('line',s=>callbacks.shift()(JSON.parse(s)));
+const dom=new JSDOM(fs.readFileSync('crm/static/index.html','utf8').replaceAll(' defer src=',' defer data-path='),{runScripts:'dangerously',url:'http://127.0.0.1:17862/'});
+const w=dom.window,d=w.document,$=s=>d.querySelector(s),all=s=>[...d.querySelectorAll(s)],click=s=>{assert.ok($(s),s);assert.equal($(s).disabled,false,s);$(s).click()},run=s=>w.eval(s);
+const ev=(e,name)=>e.dispatchEvent(new w.Event(name,{bubbles:true}));
+const input=(s,v)=>{const b=$(s);assert(b,s);b.value=v;ev(b,'input');ev(b,'change')};
+const field=k=>'#content [data-x="'+k+'"]';
+const delay=n=>new Promise(r=>setTimeout(r,n));
+const wait=async fn=>{for(let i=0;i<500;i++){if(fn())return;await delay(10)}throw Error('timeout '+fn+' '+$('#toast').textContent+' '+$('#status').textContent)};
+const go=k=>click('[data-act="go:'+k+'"]'),close=()=>click('#dismiss'),saved=async()=>{click('#ok');await wait(()=>$('#overlay').hidden)};
+const changes=[],errors=[],confirms=[];
+const serverCall=(path,body)=>new Promise(resolve=>{callbacks.push(resolve);server.stdin.write(JSON.stringify([path,body])+'\n')});
+w.fetch=async(path,opts={})=>{const b=JSON.parse(opts.body||'null');const out=await serverCall(path,b);if(opts.body&&!(path==="/api/meeting"&&b.op==="roster"))changes.push({path,b});return {ok:!out.error,json:async()=>out}};
+w.TextDecoder=TextDecoder;w.confirm=m=>{confirms.push(m);return true};w.HTMLElement.prototype.scrollTo=()=>{};w.HTMLElement.prototype.scrollIntoView=()=>{};
+w.addEventListener('error',e=>{errors.push(e.error);console.log(e.error)});
+for(let s of all('script[data-path]')){let t=d.createElement('script');t.textContent=fs.readFileSync('crm/static/'+s.dataset.path,'utf8');d.head.append(t)}
+(async()=>{
+ await wait(()=>run('companies.length===2'));
+ const id=run('companies.find(a=>a.name.startsWith("甲")).id'),get=()=>run('get("'+id+'")');
+ const S=run('Sales'),verify=async()=>(await serverCall('verify')).a;
+ const open=tab=>run('openCard("'+id+'","'+tab+'")');
+ const area=k=>'[data-fill="'+k+'"] ',raw=k=>area(k)+'.fill-text';
+ const apply=k=>click(area(k)+'.fill-apply');
+ const fill=(kind,text)=>{input(raw(kind),text);apply(kind)};
+ const phone=n=>'139'+'0000000'+n;
+ const mail='person@'+'example.org';
+ const sample=['甲一',phone(1),'决策人/KP','2025-06-10 10:30','乙经理',phone(2),'HRM','对接人','2025-01-19 13:05','丙经理',phone(3),'hrm','权利支持者','2021-04-05 13:02','丁二',phone(4),'CTO','权利支持者','2019-06-11 18:00'].join('\n');
+ const parse=(kind,text)=>JSON.parse(JSON.stringify(w.Recognize.parse(kind,text)));
+ const source=parse('contacts',sample);
+ assert.deepEqual(source.map(p=>p.title||''),['','HRM','hrm','CTO']);
+ assert.deepEqual(source.map(p=>p.name),['甲一','乙经理','丙经理','丁二']);
+ assert.deepEqual(source.map(p=>p.mobile),[1,2,3,4].map(phone));
+ assert.deepEqual(source.map(p=>p.sourceRole),['决策人/KP','对接人','权利支持者','权利支持者']);
+ const one=parse('contacts','姓名：甲乙，手机：+86 139 0000 0005，职务：总监，角色：使用者，邮箱：'+mail)[0];
+ assert.deepEqual(one,{name:'甲乙',mobile:phone(5),title:'总监',sourceRole:'使用者',email:mail});
+ const table=['联系人\t资料\t机会','查看更多（8）','姓名\t手机\t名片职务-参考\t角色\t操作',
+  ...source.map(p=>[p.name,p.mobile,p.title,p.sourceRole].filter(Boolean).join('\t'))].join('\n');
+ assert.deepEqual(parse('contacts',table),source.map(({sourceTime,...p})=>p));
+ const paste=(el,text,files=[],items=[])=>{
+  const e=new w.Event('paste',{bubbles:true,cancelable:true});
+  Object.defineProperty(e,'clipboardData',{value:{getData:()=>text,files,items}});
+  el.dispatchEvent(e);assert(e.defaultPrevented)
+ };
+ open('联系人');
+ click('[data-add=contacts]');
+ const row='[data-list=contacts] .record',name=row+' [data-f=name]';
+ paste($(name),sample);
+ assert.equal(all(area('contacts')+'.fill-choice').length,4);
+ assert.equal(changes.length,0);
+ click('[data-tab="企业动态"]');click('#ok');await delay(10);
+ assert.deepEqual(changes.map(c=>c.path),[]);assert.equal($('[data-pane="联系人"]').hidden,false);
+ apply('contacts');
+ assert.equal(all(row).length,5);
+ assert.equal($(name).value,'甲一');assert.equal($(row+' [data-f=title]').value,'');
+ assert.equal($(row+' [data-f=sourceTime]').value,'2025-06-10 10:30');
+ assert.equal(all(name).at(-1).value,'张经理');
+ assert.equal(changes.length,0);
+ input(row+' [data-f=notes]','<em>仅作文本</em> | 已核对');
+ click('[data-tab="企业动态"]');click('[data-tab="联系人"]');
+ input(raw('contacts'),sample+'\n张经理\n'+phone(6));
+ assert.equal(all(area('contacts')+'input:checked').length,0);
+ assert.equal($(area('contacts')+'.fill-apply').disabled,true);
+ click(area('contacts')+'.fill-clear');
+ await saved();
+ let a=await verify();
+ assert.equal(a.contacts.length,5);assert.equal(a.contacts[4].pid,'PER-1');
+ assert.equal(a.contacts[0].notes,'<em>仅作文本</em> | 已核对');
+ assert.equal(a.contacts[1].sourceRole,'对接人');assert.equal(a.contacts[2].sourceTime,'2021-04-05 13:02');
+ assert.equal(a.contacts[3].source,'粘贴识别');assert.equal(a.contacts[3].status,'待核实');
+ assert.deepEqual(Object.keys(changes.at(-1).b.items[0].changes),['contacts']);
+ const prior=a.contacts.map(({sourceTime,sourceRole,...c})=>c);
+ w.legacy=prior;await run('save(get("'+id+'"),{contacts:window.legacy})');
+ assert.equal((await verify()).contacts[0].sourceRole,'决策人/KP');
+ console.log('PASS 多行、标签和表格解析，字段对应、空行复用、重复提示、保存与旧格式重读');
+
+ const original=w.fetch;let ocrCalls=0,release;
+ w.fetch=async(path,opt)=>{
+  if(path!=='/api/ocr')return original(path,opt);
+  assert.equal(opt.headers['X-GA'],'1');assert.deepEqual(Object.keys(JSON.parse(opt.body)),['image']);
+  ocrCalls++;
+  if(ocrCalls===2)await new Promise(r=>release=r);
+  return {ok:true,json:async()=>({text:table})}
+ };
+ const file=new w.File(['sample'],'test.png',{type:'image/png'});
+ open('联系人');paste($(raw('contacts')),'',[file]);
+ await wait(()=>all(area('contacts')+'.fill-choice').length===4);
+ assert.equal(all(area('contacts')+'input:checked').length,0);
+ click(area('contacts')+'input[type=checkbox]');apply('contacts');
+ assert.equal($(row+' [data-f=source]').value,'截图识别');
+ assert.equal($(row+' [data-f=sourceTime]').value,'');
+ paste($(raw('contacts')),'',[file]);await wait(()=>release);
+ input(raw('contacts'),'李林 '+phone(7)+' CEO');release();await delay(20);
+ assert.equal($(raw('contacts')).value,'李林 '+phone(7)+' CEO');
+ close();assert.equal((await verify()).contacts.length,5);w.fetch=original;
+ console.log('PASS 图片粘贴、识别请求、来源、过期结果丢弃，取消不写入');
+
+ open('企业动态');click('[data-add=news]');
+ const story='事件日期：2026年5月2日\n事件摘要：新建生产基地 <b>开工</b>\n来源：官网\n发布日期：2026-05-03\n原文链接：https://example.org/story';
+ fill('news',story);assert.equal(all('[data-list=news] .record').length,1);await saved();
+ a=await verify();const n=a.news[0];
+ assert.equal(n.title,'新建生产基地 <b>开工</b>');assert.equal(n.type,'扩张投产');
+ assert.equal(n.date,'2026-05-02');assert.equal(n.published,'2026-05-03');
+ assert.equal(n.origin,'官网');assert.equal(n.url,'https://example.org/story');assert.equal(n.verified,false);
+ run('Extras.editNews([get("'+id+'")])');
+ fill('news','2026-05-12 举办校园招聘会\n来源：公众号');
+ assert.equal($('[name=type]').value,'招聘变化');assert(!$('[name=verified]').checked);
+ click('.gx-form [type=submit]');await wait(()=>$('#overlay').hidden);
+ assert.equal((await verify()).news[0].origin,'公众号');
+ console.log('PASS 企业档案和补录动态识别日期、摘要、链接和来源，核实状态需人工确认');
+
+ S.quickLog(get(),-1,'OP-1');
+ const log='2026-06-20 14:30 微信确认范围\n参与人：周老师\n待办：明天下午3点发送材料\n待办：核实反馈 2026-06-23 10:20';
+ paste($(field('text')),log);apply('logs');
+ assert.equal($(field('text')).value,'微信确认范围');
+ assert.equal($(field('occurred')).value,'14:30');assert.equal($(field('channel')).value,'微信');
+ assert.equal($(field('participants')).value,'周老师');
+ assert($('#withTasks').checked);assert.equal(all('.taskRow').length,2);
+ assert.equal($(field('deadline')).value,'2026-06-21');assert.equal($(field('time')).value,'15:00');
+ click('[data-log-tab=review]');click('[data-log-tab=log]');await saved();
+ a=await verify();const activity=a.logs.at(-1);
+ assert.equal(activity.date,'2026-06-20 14:30');assert.equal(activity.project,'OP-1');
+ assert.deepEqual(a.tasks.filter(t=>t.activity===activity.uid).map(t=>[t.title,t.date,t.time,t.project]),
+  [['发送材料','2026-06-21','15:00','OP-1'],['核实反馈','2026-06-23','10:20','OP-1']]);
+ S.quickLog(get());input(field('text'),'保留草稿');click('#withTasks');input(field('task'),'自己填的');
+ fill('logs',log);assert.equal($(field('text')).value,'保留草稿');assert.equal($(field('task')).value,'自己填的');
+ assert.equal(all('.taskRow').length,3);close();
+ S.actions.taskNew(get());fill('tasks','待办：2026-08-10 09:30 确认报价');await saved();
+ assert.equal((await verify()).tasks.at(-1).time,'09:30');
+ open('跟进');fill('tasks','2026-09-01 发邮件\n2026-09-02 14:00 回访');await saved();
+ assert.equal((await verify()).tasks[1].title,'回访');
+ assert.throws(()=>parse('tasks','2026年2月30日 发报价'),/日期/);
+ S.actions.contactEdit(get(),0);input(field('notes'),'我的草稿');fill('contacts','姓名：甲一\n邮箱：'+mail+'\n备注：新备注');
+ assert.equal($(field('notes')).value,'我的草稿');assert.equal($(field('email')).value,mail);close();
+ const item={kind:'file',type:'image/png',getAsFile:()=>file};
+ let calls=0;
+ w.fetch=async(path,opt)=>{
+  if(path!=='/api/ocr')return original(path,opt);
+  calls++;
+  return {ok:true,json:async()=>({text:calls===1?log:'2026-08-15 15:00 发送材料'})}
+ };
+ S.quickLog(get());
+ const logBox=$('[data-fill=logs]');
+ assert(logBox.open);
+ assert.match(logBox.querySelector('summary').textContent,/粘贴文字或截图/);
+ paste($(raw('logs')),'截图附带的文字',[],[item]);
+ await wait(()=>$(raw('logs')).value===log);
+ apply('logs');assert.equal($(field('text')).value,'微信确认范围');
+ assert.equal(all('.taskRow').length,2);close();
+ S.actions.taskNew(get());
+ const taskBox=$('[data-fill=tasks]');
+ assert(taskBox.open);taskBox.open=false;
+ paste($(field('title')),'',[],[item]);assert(taskBox.open);
+ await wait(()=>$(raw('tasks')).value.includes('发送材料'));
+ apply('tasks');assert.equal($(field('time')).value,'15:00');close();
+ open('跟进');assert($('[data-fill=tasks]').open);
+ paste($(raw('tasks')),'',[file],[item]);
+ await wait(()=>$(raw('tasks')).value.includes('发送材料'));
+ assert.equal(calls,3);close();w.fetch=original;
+ console.log('PASS 跟进、独立待办和档案待办默认展开，支持剪贴板图片条目及文件，同图仅识别一次');
+ assert.equal(errors.length,0);
+ console.log('PASS 跟进和多待办保存、商机关联、独立待办、已有草稿保护与单联系人补空');
+})().catch(e=>{console.error(e,$('#toast')?.textContent);process.exitCode=1}).finally(()=>{w.close();server.once('exit',()=>process.exit(process.exitCode||0));server.stdin.end()});

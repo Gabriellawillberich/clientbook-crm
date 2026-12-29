@@ -6,6 +6,7 @@ tmp=tempfile.TemporaryDirectory(prefix='meeting-ui-')
 os.environ['GA_HOME']=tmp.name
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from vault import Store,dump,iso,VAULT,STATE
+from actions import preview,commit
 from schema import read_schema
 from meetings import meeting,location
 s=Store()
@@ -29,6 +30,8 @@ for msg in sys.stdin:
     url,b=json.loads(msg);p=urlsplit(url);q=parse_qs(p.query)
     if p.path=='/api/state':
         out=s.delta(int(q['v'][0]),q.get('epoch',[''])[0]);out['schemaRev']=read_schema()['rev']
+    elif url=='/api/preview':out=preview(s,b)
+    elif url=='/api/intake':out=commit(s,b)
     elif url=='/api/fields':out=read_schema()
     elif url=='/api/mass':out=dict(records=s.change(b['items']))
     elif url=='/api/undo':out=s.undo()
