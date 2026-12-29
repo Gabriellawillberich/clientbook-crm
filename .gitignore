@@ -10,7 +10,7 @@
 !/crm/tests/
 /crm/tests/*
 !/crm/tests/meeting_fixture.py
-!/crm/tests/meeting_ui.js
+!/crm/tests/*.js
 !/crm/static/
 /crm/static/*
 !/crm/static/*.css
